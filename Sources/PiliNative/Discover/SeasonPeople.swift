@@ -23,7 +23,7 @@ struct SeasonPeople: View {
               Text(name).textSelection(.enabled)
             }
             .contextMenu {
-              Button("复制") { UIPasteboard.general.string = text }
+              Button("复制", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
               if !name.isEmpty { ContextLink("搜索名字", systemImage: "magnifyingglass") { SearchView(keyword: name) } }
             }
           } else {

@@ -48,7 +48,7 @@ struct DAVLibrary: View {
           }
           .contextMenu {
             if f.deletionCondition != nil {
-              Button("删除备份", role: .destructive) { pendingDelete = f }
+              Button("删除备份", systemImage: "trash", role: .destructive) { pendingDelete = f }
             }
           }
         }

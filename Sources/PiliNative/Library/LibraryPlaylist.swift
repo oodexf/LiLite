@@ -227,7 +227,7 @@ private struct CloudQueuePanel: View {
                 slot.item.queueTarget == nil ? Color.secondary : Color.primary
               ).contextMenu {
                 if let url = slot.item.queueCover {
-                  Button("查看封面") { cover = GalleryPicture(url) }
+                  Button("查看封面", systemImage: "photo") { cover = GalleryPicture(url) }
                   ShareLink(item: url)
                 }
               }

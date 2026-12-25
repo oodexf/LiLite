@@ -175,7 +175,7 @@ struct SuperChatFeed: View {
               NavigationLink("查看发送者") { DeferredPage { CreatorSpace(mid: s.uid, name: s.name) } }
               Spacer()
               Menu {
-                Button("复制留言信息") {
+                Button("复制留言信息", systemImage: "doc.on.doc") {
                   do {
                     let d = try s.copyInfo(room: room)
                     UIPasteboard.general.setItems(
@@ -184,8 +184,8 @@ struct SuperChatFeed: View {
                     note = "已复制"
                   } catch { note = error.localizedDescription }
                 }
-                Button("保存为图片") { Task { await save(s, now: now) } }
-                Button("留言操作") {
+                Button("保存为图片", systemImage: "square.and.arrow.down") { Task { await save(s, now: now) } }
+                Button("留言操作", systemImage: "ellipsis.circle") {
                   selected = .init(
                     line: .init(
                       name: s.name, text: s.text, highlight: true, uid: s.uid, paidID: s.id,

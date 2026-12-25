@@ -214,16 +214,16 @@ struct DiagnosticView: View {
     }
     .toolbar {
       Menu {
-        Button("复制全部") {
+        Button("复制全部", systemImage: "doc.on.doc") {
           UIPasteboard.general.string = reports.map(\.text).joined(separator: "\n\n")
         }.disabled(reports.isEmpty)
-        Button("记录测试事件") {
+        Button("记录测试事件", systemImage: "plus.circle") {
           Task {
             await DiagnosticJournal.shared.add("手动诊断", "用户请求了一条测试记录")
             await reload()
           }
         }.disabled(!enabled)
-        Button("清空日志", role: .destructive) { clear = true }.disabled(reports.isEmpty)
+        Button("清空日志", systemImage: "trash", role: .destructive) { clear = true }.disabled(reports.isEmpty)
       } label: {
         Image(systemName: "ellipsis.circle").accessibilityLabel("日志操作")
       }

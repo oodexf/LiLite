@@ -35,7 +35,7 @@ struct FeedPeoplePanel: View {
         "直播 \(model.liveCount)",
         symbol: expandedLive ? "chevron.up.circle" : "dot.radiowaves.left.and.right")
     }
-    .contextMenu { Button("关注的直播") { open(.followedLive) } }
+    .contextMenu { Button("关注的直播", systemImage: "dot.radiowaves.left.and.right") { open(.followedLive) } }
     .accessibilityHint("展开或收起直播列表")
     if expandedLive {
       ForEach(model.rooms) { room in
@@ -48,9 +48,9 @@ struct FeedPeoplePanel: View {
         }
         .contextMenu {
           if let mid = room.mid, mid > 0 {
-            Button("打开空间") { open(.creator(mid, room.uname ?? "UP 主")) }
+            Button("打开空间", systemImage: "person.crop.circle") { open(.creator(mid, room.uname ?? "UP 主")) }
           }
-          Button("关注的直播") { open(.followedLive) }
+          Button("关注的直播", systemImage: "dot.radiowaves.left.and.right") { open(.followedLive) }
         }
       }
       if !model.rooms.isEmpty || model.liveCount > 0 {
@@ -71,7 +71,7 @@ struct FeedPeoplePanel: View {
         TouchFeedback.light(); select(.init(mid: mid, uname: me?.uname ?? "我", face: me?.face))
       } label: {
         tile("我", face: me?.face, symbol: "person.crop.circle", active: selected == mid)
-      }.contextMenu { Button("我的空间") { open(.creator(mid, me?.uname ?? "我的空间")) } }
+      }.contextMenu { Button("我的空间", systemImage: "person.crop.circle") { open(.creator(mid, me?.uname ?? "我的空间")) } }
     }
     ForEach(model.people.filter { String($0.mid) != uid }) { person in
       Button {
@@ -81,7 +81,7 @@ struct FeedPeoplePanel: View {
         tile(
           person.uname ?? String(person.mid), face: person.face, symbol: "person.crop.circle",
           active: selected == person.mid, updated: person.has_update == true)
-      }.contextMenu { Button("打开空间") { open(.creator(person.mid, person.uname ?? "UP 主")) } }
+      }.contextMenu { Button("打开空间", systemImage: "person.crop.circle") { open(.creator(person.mid, person.uname ?? "UP 主")) } }
     }
     if model.busy {
       ProgressView().frame(minWidth: 40, minHeight: 42).accessibilityLabel("正在加载 UP 主")

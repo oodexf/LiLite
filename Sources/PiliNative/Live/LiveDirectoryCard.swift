@@ -59,8 +59,8 @@ struct LiveDirectoryCard: View {
       }
     }
     .contextMenu {
-      if cover != nil { Button(firstFrame ? "查看直播首帧" : "查看直播封面") { gallery = true } }
-      if canGiveFeedback { Button("推荐反馈", action: feedback) }
+      if cover != nil { Button(firstFrame ? "查看直播首帧" : "查看直播封面", systemImage: "photo") { gallery = true } }
+      if canGiveFeedback { Button("推荐反馈", systemImage: "hand.thumbsdown", action: feedback) }
     }
     .piliSheet(isPresented: $gallery) {
       if let cover {

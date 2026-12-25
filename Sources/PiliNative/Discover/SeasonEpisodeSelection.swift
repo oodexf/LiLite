@@ -14,9 +14,9 @@ struct SeasonEpisodeSelection: View {
           Text("共 \(episodes.count) 集").font(.subheadline.weight(.semibold))
           Spacer()
           Menu {
-            Button("第一项") { if let e = visible.first { proxy.scrollTo(e.id, anchor: .top) } }
-            Button("最后一项") { if let e = visible.last { proxy.scrollTo(e.id, anchor: .bottom) } }
-            Button("正在播放") { proxy.scrollTo(current, anchor: .center) }
+            Button("第一项", systemImage: "arrow.up.to.line") { if let e = visible.first { proxy.scrollTo(e.id, anchor: .top) } }
+            Button("最后一项", systemImage: "arrow.down.to.line") { if let e = visible.last { proxy.scrollTo(e.id, anchor: .bottom) } }
+            Button("正在播放", systemImage: "play.circle") { proxy.scrollTo(current, anchor: .center) }
           } label: {
             Label("定位", systemImage: "scope")
           }

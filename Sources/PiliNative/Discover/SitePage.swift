@@ -85,17 +85,17 @@ private struct EmbeddedSitePage: View {
           }.disabled(!browser.forward)
           Spacer()
           Menu {
-            Button("刷新") { browser.reload() }
+            Button("刷新", systemImage: "arrow.clockwise") { browser.reload() }
             let current = browser.current ?? url
             Group {
-              Button("复制链接") { UIPasteboard.general.url = current }
+              Button("复制链接", systemImage: "link") { UIPasteboard.general.url = current }
               ShareLink(item: current)
-              Button("用浏览器打开") { openURL(current) }
+              Button("用浏览器打开", systemImage: "safari") { openURL(current) }
               if SiteBrowser.bili(current), let uid = accounts.state.owner(.role(role)) {
-                Button("同步当前账号") { Task { await browser.sync(uid) } }
+                Button("同步当前账号", systemImage: "person.crop.circle.badge.checkmark") { Task { await browser.sync(uid) } }
               }
             }
-            Button("清除网页缓存", role: .destructive) { clearing = true }
+            Button("清除网页缓存", systemImage: "trash", role: .destructive) { clearing = true }
           } label: {
             Image(systemName: "ellipsis.circle").accessibilityLabel("网页操作")
           }

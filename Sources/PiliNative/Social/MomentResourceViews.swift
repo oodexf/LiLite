@@ -32,7 +32,7 @@ struct MomentResourceViews: View {
         } else {
           label(card)
         }
-      }.contextMenu { if let u = card.cover { Button("查看或保存封面") { selected = .init(url: u) } } }
+      }.contextMenu { if let u = card.cover { Button("查看或保存封面", systemImage: "photo") { selected = .init(url: u) } } }
     }
     .piliSheet(item: $selected) { cover in
       PiliNavigationStack {

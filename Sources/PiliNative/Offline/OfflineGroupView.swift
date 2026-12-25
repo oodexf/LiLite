@@ -98,7 +98,7 @@ struct OfflineGroupView: View {
             Button("重试失败项", systemImage: "arrow.clockwise") { run(.retry) }
             Section("更新附加内容") {
               ForEach([OfflineAttachment.comments, .captions, .segments, .art, .all]) { m in
-                Button(m.rawValue) {
+                Button(m.rawValue, systemImage: m.menuSymbol) {
                   let r = choices.filter {
                     $0.phase == .saved && $0.matchesOwner(accounts.state.owner(.role(.video)) ?? "")
                   }; if !r.isEmpty { updater = .init(items: r, mode: m) }

@@ -119,7 +119,7 @@ struct RelationsList: View {
         }
       }.contextMenu {
         if fans && uid == accounts.state.active {
-          Button("移除粉丝", role: .destructive) { removing = person }.disabled(busy)
+          Button("移除粉丝", systemImage: "person.badge.minus", role: .destructive) { removing = person }.disabled(busy)
         }
       }
     }

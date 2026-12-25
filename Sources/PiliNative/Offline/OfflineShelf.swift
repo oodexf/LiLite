@@ -58,9 +58,9 @@ struct OfflineShelfView: View {
                 }.frame(maxWidth: .infinity, minHeight: 79, alignment: .topLeading)
               }.padding(.vertical, 4).contentShape(Rectangle())
             }.contextMenu {
-              Button("更新弹幕") { batch(g.parts, .comments) }
-              Button("更新空降片段") { batch(g.parts, .segments) }
-              Button("移除缓存", role: .destructive) { deleting = g.parts }
+              Button("更新弹幕", systemImage: "text.bubble") { batch(g.parts, .comments) }
+              Button("更新空降片段", systemImage: "forward.end") { batch(g.parts, .segments) }
+              Button("移除缓存", systemImage: "trash", role: .destructive) { deleting = g.parts }
             }
           } else if let v = g.parts.first {
             row(v)

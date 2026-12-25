@@ -109,7 +109,7 @@ struct SeasonCatalogView: View {
 
       ForEach(tags) { t in
         NavigationLink(t.tag_name) { SearchView(keyword: t.tag_name) }.contextMenu {
-          Button("复制标签") { UIPasteboard.general.string = t.tag_name }
+          Button("复制标签", systemImage: "tag") { UIPasteboard.general.string = t.tag_name }
         }
       }
     }.task(id: sid) {

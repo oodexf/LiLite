@@ -57,16 +57,16 @@ private struct FolderScreenContent: View {
               let link = URL(string: "https://www.bilibili.com/medialist/detail/ml\(id)")
             {
               ShareLink(item: link)
-              if !viewer.isEmpty { Button("分享至动态") { sharing = true } }
+              if !viewer.isEmpty { Button("分享至动态", systemImage: "square.and.pencil") { sharing = true } }
             }
             if owned {
-              Button("编辑信息") { editing = true }
-              Button("清除失效内容") { confirmation = .clean }
+              Button("编辑信息", systemImage: "pencil") { editing = true }
+              Button("清除失效内容", systemImage: "exclamationmark.circle") { confirmation = .clean }
               if info.attr != nil, !info.folder.isDefault {
-                Button("删除收藏夹", role: .destructive) { confirmation = .delete }
+                Button("删除收藏夹", systemImage: "trash", role: .destructive) { confirmation = .delete }
               }
             } else if !viewer.isEmpty, let state = info.fav_state {
-              Button(state == 1 ? "取消收藏" : "收藏此收藏夹") {
+              Button(state == 1 ? "取消收藏" : "收藏此收藏夹", systemImage: state == 1 ? "star.slash" : "star") {
                 if state == 1 { confirmation = .unsubscribe } else { Task { await subscribe() } }
               }
             }

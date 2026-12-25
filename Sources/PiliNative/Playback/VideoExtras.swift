@@ -74,7 +74,7 @@ struct ArchiveTagRow: View {
                     .padding(.horizontal, OfficialIntro.d(10)).padding(.vertical, OfficialIntro.d(5))
                     .background(OfficialIntro.ga1, in: Capsule())
                 }.buttonStyle(.plain)
-                  .contextMenu { Button("复制标签") { UIPasteboard.general.string = t.tag_name } }
+                  .contextMenu { Button("复制标签", systemImage: "tag") { UIPasteboard.general.string = t.tag_name } }
               }
             }
           }.padding(.horizontal, OfficialIntro.d(12))

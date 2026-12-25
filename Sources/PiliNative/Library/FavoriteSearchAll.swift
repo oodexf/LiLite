@@ -47,7 +47,7 @@ struct FavoriteSearchAll: View {
               ContextLink("管理收藏夹", systemImage: "folder") {
                 PickFolder(uid: uid, aid: item.number, resourceType: item.type)
               }
-              Button("整理此项") {
+              Button("整理此项", systemImage: "folder") {
                 selection = [item.id]
                 organize = true
               }
@@ -80,13 +80,13 @@ struct FavoriteSearchAll: View {
           Picker("排序", selection: $order) {
             ForEach(FavoriteSort.allCases, id: \.self) { Text($0.label).tag($0) }
           }
-          Button(selecting ? "结束选择" : "选择内容") {
+          Button(selecting ? "结束选择" : "选择内容", systemImage: selecting ? "xmark.circle" : "checkmark.circle") {
             selecting.toggle()
             selection = []
           }
           if selecting {
-            Button("全选已加载内容") { selection = Set(rows.keys) }
-            Button("整理所选 \(selection.count) 项") { organize = true }.disabled(selection.isEmpty)
+            Button("全选已加载内容", systemImage: "checklist") { selection = Set(rows.keys) }
+            Button("整理所选 \(selection.count) 项", systemImage: "folder") { organize = true }.disabled(selection.isEmpty)
           }
         } label: {
           Image(systemName: "slider.horizontal.3").accessibilityLabel("搜索结果选项")

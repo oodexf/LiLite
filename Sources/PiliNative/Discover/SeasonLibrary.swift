@@ -115,7 +115,7 @@ struct FollowedSeasons: View {
             }
             .contextMenu {
               if mine {
-                Button("选择") {
+                Button("选择", systemImage: "checkmark.circle") {
                   selected = [s.id]
                   selecting = true
                 }

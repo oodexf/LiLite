@@ -29,9 +29,9 @@ struct DownloadRow: View {
         Menu {
           Button("离线播放", systemImage: "play") { play(v) }
           ForEach([OfflineAttachment.comments, .captions, .segments, .art, .all]) { m in
-            Button(m.rawValue) { Task { await downloads.refreshExtras(v, mode: m) } }
+            Button(m.rawValue, systemImage: m.menuSymbol) { Task { await downloads.refreshExtras(v, mode: m) } }
           }
-          NavigationLink("查看缓存片段") { DeferredPage { OfflineMarkerList(v: v) } }
+          NavigationLink { DeferredPage { OfflineMarkerList(v: v) } } label: { Label("查看缓存片段", systemImage: "forward.end") }
         } label: {
           Image(systemName: "ellipsis").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
             .frame(width: 28, height: 36).contentShape(Rectangle())
@@ -244,10 +244,10 @@ struct OfflinePlayer: View {
         if !locked{
         Menu {
           Toggle("弹幕", isOn: sessionPrefs.binding(\.bullets))
-          NavigationLink("缓存片段") { DeferredPage { OfflineMarkerList(v: video) } }
-          if let player{NavigationLink("播放信息"){ArchiveProgramInfo(player:player)}}
+          NavigationLink { DeferredPage { OfflineMarkerList(v: video) } } label: { Label("缓存片段", systemImage: "forward.end") }
+          if let player{NavigationLink { ArchiveProgramInfo(player:player) } label: { Label("播放信息", systemImage: "info.circle") }}
           if let player{
-            Menu("播放速度"){ForEach(SpeedPresets.decode(speedList),id:\.self){speed in
+            Menu("播放速度", systemImage: "speedometer"){ForEach(SpeedPresets.decode(speedList),id:\.self){speed in
               Button(speed.formatted()+"×"){player.defaultRate=Float(speed);sessionSpeed?.wrappedValue=Float(speed)
                 if let item=player.currentItem{VideoTransport.prepare(player,item)}
                 if player.rate != 0{player.rate=Float(speed)}
@@ -263,9 +263,9 @@ struct OfflinePlayer: View {
         if captureButton,let player { CaptureButton(player: player) }
         if previous != nil || next != nil {
           Menu {
-            if pickOffline != nil{Button("查看缓存列表"){showPlayingRows=true}}
-            Button("上一集") { previous?() }.disabled(previous == nil)
-            Button("下一集") { next?() }.disabled(next == nil)
+            if pickOffline != nil{Button("查看缓存列表", systemImage: "list.bullet"){showPlayingRows=true}}
+            Button("上一集", systemImage: "backward.end") { previous?() }.disabled(previous == nil)
+            Button("下一集", systemImage: "forward.end") { next?() }.disabled(next == nil)
           } label: {
             Image(systemName: "list.bullet").accessibilityLabel("播放队列")
           }
@@ -604,6 +604,20 @@ struct CacheSelection: View {
           issue = err
         }
       }
+    }
+  }
+}
+
+extension OfflineAttachment {
+  /// Menu glyph for the 更新附加内容 actions.
+  var menuSymbol: String {
+    switch self {
+    case .all: "arrow.clockwise"
+    case .comments: "text.bubble"
+    case .captions: "captions.bubble"
+    case .segments: "forward.end"
+    case .art: "photo"
+    case .minimal: "photo.on.rectangle"
     }
   }
 }

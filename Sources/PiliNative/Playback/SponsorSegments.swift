@@ -251,7 +251,7 @@ struct SponsorList: View {
               Menu {
                 Button("赞同", systemImage: "hand.thumbsup") { vote(s, 1, nil) }
                 Button("不赞同", systemImage: "hand.thumbsdown") { vote(s, 0, nil) }
-                Menu("建议修改类别") {
+                Menu("建议修改类别", systemImage: "tag") {
                   ForEach(SponsorCategory.all) { c in Button(c.title) { vote(s, nil, c.id) } }
                 }
               } label: {

@@ -366,8 +366,8 @@ struct ArticleReader: View {
       } else {
         Menu {
           if let uid {
-            Button("收藏") { Task { await change(doc, true, user: uid) } }
-            Button("取消收藏") { Task { await change(doc, false, user: uid) } }
+            Button("收藏", systemImage: "star") { Task { await change(doc, true, user: uid) } }
+            Button("取消收藏", systemImage: "star.slash") { Task { await change(doc, false, user: uid) } }
           }
         } label: {
           stat("收藏", icon: "star", count: doc.favorites)
@@ -392,8 +392,8 @@ struct ArticleReader: View {
         } else {
           Menu {
             if let uid {
-              Button("点赞") { Task { await like(doc, add: true, user: uid) } }
-              Button("取消点赞") { Task { await like(doc, add: false, user: uid) } }
+              Button("点赞", systemImage: "hand.thumbsup") { Task { await like(doc, add: true, user: uid) } }
+              Button("取消点赞", systemImage: "hand.thumbsup.fill") { Task { await like(doc, add: false, user: uid) } }
             }
           } label: {
             stat("点赞", icon: "hand.thumbsup", count: doc.likes)
@@ -456,27 +456,27 @@ struct ArticleReader: View {
       }
       if let doc {
         Menu {
-          if doc.commentID != nil { Button("查看评论") { jump += 1 } }
+          if doc.commentID != nil { Button("查看评论", systemImage: "bubble.left") { jump += 1 } }
           if let uid = accounts.state.active, doc.restriction == nil {
-            if !showActions, doc.opus?.isEmpty == false { Button("转发") { reposting = true } }
+            if !showActions, doc.opus?.isEmpty == false { Button("转发", systemImage: "arrowshape.turn.up.right") { reposting = true } }
             if let id = doc.opus, !id.isEmpty {
               if let liked = doc.liked {
-                Button(liked ? "取消点赞" : "点赞") { Task { await like(doc, add: !liked, user: uid) } }
+                Button(liked ? "取消点赞" : "点赞", systemImage: liked ? "hand.thumbsup.fill" : "hand.thumbsup") { Task { await like(doc, add: !liked, user: uid) } }
               } else {
-                Menu("点赞") {
-                  Button("点赞") { Task { await like(doc, add: true, user: uid) } }
-                  Button("取消点赞") { Task { await like(doc, add: false, user: uid) } }
+                Menu("点赞", systemImage: "hand.thumbsup") {
+                  Button("点赞", systemImage: "hand.thumbsup") { Task { await like(doc, add: true, user: uid) } }
+                  Button("取消点赞", systemImage: "hand.thumbsup.fill") { Task { await like(doc, add: false, user: uid) } }
                 }
               }
             }
-            if doc.favorite != true { Button("收藏") { Task { await change(doc, true, user: uid) } } }
+            if doc.favorite != true { Button("收藏", systemImage: "star") { Task { await change(doc, true, user: uid) } } }
             if doc.favorite != false {
-              Button("取消收藏") { Task { await change(doc, false, user: uid) } }
+              Button("取消收藏", systemImage: "star.slash") { Task { await change(doc, false, user: uid) } }
             }
           }
           if let url = publicURL {
             ShareLink(item: url)
-            Button("复制链接") { UIPasteboard.general.url = url }
+            Button("复制链接", systemImage: "link") { UIPasteboard.general.url = url }
             if let article = doc.article ?? (doc.commentType == 12 ? doc.commentID : nil) {
               IMShareButton(
                 card: .init(

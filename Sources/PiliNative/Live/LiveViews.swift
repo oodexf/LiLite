@@ -296,11 +296,11 @@ struct LivePlayer: View {
       }
       Section {
         if !options.isEmpty {
-          Menu("画质 · \(qualityName(current))") {
+          Menu("画质 · \(qualityName(current))", systemImage: "slider.horizontal.3") {
             ForEach(options, id: \.self) { n in Button(qualityName(n)) { qn = n } }
           }
         }
-        if !transport.variants.isEmpty { Menu("直播线路") { lineItems } }
+        if !transport.variants.isEmpty { Menu("直播线路", systemImage: "network") { lineItems } }
         Toggle("仅播放音频", isOn: $audioOnly)
         Button("重新连接", systemImage: "arrow.clockwise") { reload += 1 }
         Button("定时停止", systemImage: "moon.zzz") { sleepTimer = true }
@@ -319,7 +319,7 @@ struct LivePlayer: View {
               roomTab = 1
             }
           }
-          if headerUnavailable { Button("重新读取直播间资料") { headerRevision += 1 } }
+          if headerUnavailable { Button("重新读取直播间资料", systemImage: "arrow.clockwise") { headerRevision += 1 } }
           if enlarged { Button("直播聊天", systemImage: "text.bubble") { expandedChat = true } }
           if let url = URL(string: "https://live.bilibili.com/\(identity.room_id)") {
             Button("复制直播间链接", systemImage: "link") { UIPasteboard.general.url = url }
