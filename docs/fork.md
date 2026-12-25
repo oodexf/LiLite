@@ -1,6 +1,6 @@
 # Fork 构建配置
 
-完成媒体依赖准备后，运行 `./build.sh --sim`。默认 Bundle ID 是 `com.oodexf.LiLite`。Xcode 直接构建时在 Signing & Capabilities 设置团队和标识符。命令行签名时设置以下环境变量，再运行 `./build.sh --sign` 或 `./build.sh --sign-personal`。
+完成媒体依赖准备后，运行 `./build.sh --sim`。默认 Bundle ID 是 `com.oodexf.LiLite`。Xcode 直接构建时在工程 Build Settings 修改 PILI_BUNDLE_ID，在 Signing & Capabilities 设置团队。使用 --sign-dev 且未指定标识符时，默认加上 XTL-团队ID. 前缀。命令行签名时设置以下环境变量，再运行 `./build.sh --sign` 或 `./build.sh --sign-personal`。
 
 ```bash
 export PILI_BUNDLE_ID=com.example.LiLite

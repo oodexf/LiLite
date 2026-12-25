@@ -107,15 +107,21 @@ def main():
         require(len(matches) == 1, "Expected exactly one main app")
         info = plistlib.loads(z.read(matches[0]))
         prefix = matches[0][:-len("Info.plist")]
+        for name in names:
+            if name.startswith(prefix) and name.endswith(".bundle/Info.plist"):
+                resource = plistlib.loads(z.read(name))
+                require(resource.get("CFBundleIdentifier") != info.get("CFBundleIdentifier"),
+                        "Resource bundle shares the app identifier: " + name)
         if not args.firebase_plist:
             require(prefix + "GoogleService-Info.plist" not in names, "Unexpected Firebase configuration")
         if args.firebase_plist:
             config = prefix + "GoogleService-Info.plist"
             require(config in names and plistlib.loads(z.read(config)) ==
                     plistlib.loads(args.firebase_plist.read_bytes()), "Firebase app configuration mismatch")
-            for sdk in ("FirebaseCore", "FirebaseCrashlytics"):
-                require(prefix + sdk + "_Privacy.bundle/PrivacyInfo.xcprivacy" in names,
-                        "Missing privacy manifest for " + sdk)
+        require(prefix + "Firebase-NOTICES.txt" in names, "Missing Firebase notices")
+        for sdk in ("FirebaseCore", "FirebaseCrashlytics"):
+            require(prefix + sdk + "_Privacy.bundle/PrivacyInfo.xcprivacy" in names,
+                    "Missing privacy manifest for " + sdk)
         notices = Path(__file__).resolve().parents[1] / "Sources/PiliNative/Notices"
         required = {"PiliPlus-GPL.txt", "SwiftProtobuf-LICENSE.txt", "ZIPFoundation-LICENSE.txt", "FFmpeg-LGPL.txt", "dav1d-BSD.txt", "Anime4K.txt", "MaterialColorUtilities.txt", "FlexSeedScheme.txt", "libass-ISC.txt", "FreeType-FTL.txt", "HarfBuzz-MIT.txt", "FriBidi-LGPL.txt"}
         bundled = {p.name for p in notices.iterdir() if p.is_file()}

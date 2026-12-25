@@ -162,7 +162,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
-			shellScript = "set -euo pipefail\n# Tools/firebase_sdk.py stages FirebaseSDK/ (run ./build.sh --prepare once).\nsdk=\"$SRCROOT/FirebaseSDK\"\ndst=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nif [[ ! -f \"$sdk/GoogleService-Info.plist\" ]]; then\n  rm -f \"$dst/GoogleService-Info.plist\"\n  exit 0\nfi\nif [[ $(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' \"$sdk/GoogleService-Info.plist\") != \"$PRODUCT_BUNDLE_IDENTIFIER\" ]]; then\n  echo \"error: Firebase Bundle ID mismatch\" >&2\n  exit 1\nfi\nfor bundle in \"$sdk/$PLATFORM_NAME\"/*.framework/*.bundle; do\n  rsync -a --delete \"$bundle\" \"$dst/\"\ndone\ncp \"$sdk/Firebase-NOTICES.txt\" \"$sdk/GoogleService-Info.plist\" \"$dst/\"\n";
+			shellScript = "set -euo pipefail\n# Tools/firebase_sdk.py stages FirebaseSDK/ (run ./build.sh --prepare once).\nsdk=\"$SRCROOT/FirebaseSDK\"\ndst=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nfor bundle in \"$sdk/$PLATFORM_NAME\"/*.framework/*.bundle; do\n  rsync -a --delete \"$bundle\" \"$dst/\"\ndone\ncp \"$sdk/Firebase-NOTICES.txt\" \"$dst/\"\nif [[ ! -f \"$sdk/GoogleService-Info.plist\" ]]; then\n  rm -f \"$dst/GoogleService-Info.plist\"\n  exit 0\nfi\nif [[ $(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' \"$sdk/GoogleService-Info.plist\") != \"$PRODUCT_BUNDLE_IDENTIFIER\" ]]; then\n  echo \"error: Firebase Bundle ID mismatch\" >&2\n  exit 1\nfi\ncp \"$sdk/GoogleService-Info.plist\" \"$dst/\"\n";
 		};
 		1A1000000000000000000905 /* Stamp build info */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -217,6 +217,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				ONLY_ACTIVE_ARCH = YES;
+				PILI_BUNDLE_ID = com.oodexf.LiLite;
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -236,6 +237,7 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
+				PILI_BUNDLE_ID = com.oodexf.LiLite;
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
@@ -252,7 +254,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Resources/Info.plist;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = com.oodexf.LiLite;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PILI_BUNDLE_ID)";
 				PRODUCT_MODULE_NAME = LiLiteApp;
 				PRODUCT_NAME = PiliNative;
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
@@ -274,7 +276,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Resources/Info.plist;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = com.oodexf.LiLite;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PILI_BUNDLE_ID)";
 				PRODUCT_MODULE_NAME = LiLiteApp;
 				PRODUCT_NAME = PiliNative;
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
