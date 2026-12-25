@@ -17,9 +17,9 @@ struct SeasonEpisodeActions: View {
     HStack {
       if !course, let uid = accounts.state.active, let aid, aid > 0 {
         Menu {
-          if known != true { Button("加入稍后再看") { Task { await update(true, aid: aid, uid: uid) } } }
+          if known != true { Button("加入稍后再看", systemImage: "clock") { Task { await update(true, aid: aid, uid: uid) } } }
           if known != false {
-            Button("从稍后再看移除") { Task { await update(false, aid: aid, uid: uid) } }
+            Button("从稍后再看移除", systemImage: "clock.fill") { Task { await update(false, aid: aid, uid: uid) } }
           }
         } label: {
           Label(
@@ -29,7 +29,7 @@ struct SeasonEpisodeActions: View {
       if let link {
         Menu {
           ShareLink(item: link, subject: Text(series ?? entry.label))
-          Button("复制链接") { UIPasteboard.general.url = link }
+          Button("复制链接", systemImage: "link") { UIPasteboard.general.url = link }
           NavigationLink("生成海报") {
             SharePoster(
               content: .init(

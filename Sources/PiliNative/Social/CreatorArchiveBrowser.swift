@@ -64,7 +64,7 @@ struct CreatorArchiveBrowser: View {
         }
         Section("投稿分类") {
           if options.isEmpty {
-            Button("载入投稿分类") { Task { await loadTags() } }.disabled(loadingTags)
+            Button("载入投稿分类", systemImage: "tag") { Task { await loadTags() } }.disabled(loadingTags)
           }
           Button {
             tag = nil
@@ -127,7 +127,7 @@ struct CreatorArchiveBrowser: View {
       .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
       ForEach(rows) { v in
         VideoLink(video: v, hidesOwner: true).contextMenu {
-          Button("从这里连续播放") { playlist = PlaylistStart(rowID: v.bvid, page: page) }
+          Button("从这里连续播放", systemImage: "play.circle") { playlist = PlaylistStart(rowID: v.bvid, page: page) }
         }
       }
       if busy {

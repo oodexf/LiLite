@@ -929,7 +929,7 @@ struct SeasonFollowButton: View {
               Text("在看").tag(2)
               Text("看过").tag(3)
             }
-            Button("取消" + noun, role: .destructive) { Task { await set(0, owner: owner) } }
+            Button("取消" + noun, systemImage: "minus.circle", role: .destructive) { Task { await set(0, owner: owner) } }
           } label: { capsule("已" + noun, followed: true) }
         } else {
           Button { Task { await set(-1, owner: owner) } } label: { capsule(noun, followed: false) }

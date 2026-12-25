@@ -144,8 +144,8 @@ struct MyReplies: View {
       .navigationTitle("我的评论").searchable(text: $query, prompt: "搜索已保存的评论")
       .toolbar {
         Menu {
-          Button("清空本地记录", role: .destructive) { clearing = true }.disabled(items.isEmpty)
-          Button("导出文件") {
+          Button("清空本地记录", systemImage: "trash", role: .destructive) { clearing = true }.disabled(items.isEmpty)
+          Button("导出文件", systemImage: "square.and.arrow.up") {
             Task {
               do {
                 guard accounts.state.active == uid else { return }
@@ -156,7 +156,7 @@ struct MyReplies: View {
               } catch { issue = error.localizedDescription }
             }
           }
-          Button("复制备份") {
+          Button("复制备份", systemImage: "doc.on.doc") {
             Task {
               do {
                 guard accounts.state.active == uid else { return }
@@ -166,8 +166,8 @@ struct MyReplies: View {
               } catch { issue = error.localizedDescription }
             }
           }
-          Button("从文件合并") { importing = true }
-          Button("从剪贴板合并") {
+          Button("从文件合并", systemImage: "doc.badge.plus") { importing = true }
+          Button("从剪贴板合并", systemImage: "doc.on.clipboard") {
             if let text = UIPasteboard.general.string { Task { await merge(Data(text.utf8)) } }
           }
         } label: {
@@ -219,12 +219,12 @@ struct MyReplies: View {
           Button("保存或分享评论", systemImage: "square.and.arrow.up") { route = .poster(r.id) }
         }
         if let owner = storedOwner(r), owner == uid {
-          Button("检查公开可见性") {
+          Button("检查公开可见性", systemImage: "eye") {
             checking = .init(
               .reply(oid: r.oid, kind: r.type, root: (r.root ?? 0) > 0 ? r.root! : r.id, id: r.id),
               user: uid)
           }
-          Button("删除云端评论", role: .destructive) { removingCloud = r }
+          Button("删除云端评论", systemImage: "trash", role: .destructive) { removingCloud = r }
         }
         if r.type == 33 { Button("打开课时", systemImage: "graduationcap") { route = .link(.course(r.oid, true)) } }
         if r.type == 17 { Button("打开动态", systemImage: "text.bubble") { route = .dynamic(String(r.oid), album: false) } }

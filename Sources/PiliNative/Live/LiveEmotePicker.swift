@@ -40,7 +40,7 @@ struct LiveEmotePicker: View {
                 if !e.available {Label(e.unlock_show_text ?? "未解锁",systemImage:"lock").font(.caption2)}
               }
             }.disabled(!e.available).contextMenu {
-              if e.available {Button(group.insertsText ? "插入弹幕":"发送这个表情"){choose(e,group.insertsText)}}
+              if e.available {Button(group.insertsText ? "插入弹幕":"发送这个表情", systemImage: group.insertsText ? "plus.circle" : "paperplane"){choose(e,group.insertsText)}}
             } preview:{EmoteMenuPreview(url:e.url.flatMap(GalleryPicture.source),name:e.emoji ?? "表情")}
           }
         }.padding()}

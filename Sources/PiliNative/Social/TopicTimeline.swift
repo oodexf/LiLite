@@ -172,11 +172,11 @@ private struct TopicTimeline: View {
             Image(systemName: "square.and.arrow.up").accessibilityLabel("分享话题")
           }
           Menu {
-            Button("参与话题") { participate() }
-            Button(state.personal?.is_fav == true ? "取消收藏" : "收藏话题") { toggle(.favorite) }.disabled(state.busy)
+            Button("参与话题", systemImage: "number") { participate() }
+            Button(state.personal?.is_fav == true ? "取消收藏" : "收藏话题", systemImage: state.personal?.is_fav == true ? "star.slash" : "star") { toggle(.favorite) }.disabled(state.busy)
             if !main.isEmpty, let address = TopicAddress.report(topic.id, name: name, dark: colors == .dark) {
-              NavigationLink("举报话题") { DeferredPage { SitePage(url: address) } }
-            } else { Button("举报话题") { state.actionIssue = "请先登录" } }
+              NavigationLink { DeferredPage { SitePage(url: address) } } label: { Label("举报话题", systemImage: "exclamationmark.bubble") }
+            } else { Button("举报话题", systemImage: "exclamationmark.bubble") { state.actionIssue = "请先登录" } }
           } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("话题选项") }
         }
       }.piliSheet(isPresented: $compose) {

@@ -41,7 +41,7 @@ struct IMContactBook: View {
                 name: person.uname, originUID: uid)
             }
             if fans && accounts.state.active == uid {
-              Button("移除粉丝", role: .destructive) { remove = person }
+              Button("移除粉丝", systemImage: "person.badge.minus", role: .destructive) { remove = person }
             }
           }
         }
@@ -157,13 +157,13 @@ struct IMSessions: View {
     } row: { r in
       destination(r).contextMenu {
         if r.record.id.id != nil {
-          Button(r.record.isPinned ? "取消置顶" : "置顶") { Task { await pin(r) } }
+          Button(r.record.isPinned ? "取消置顶" : "置顶", systemImage: r.record.isPinned ? "pin.slash" : "pin") { Task { await pin(r) } }
         }
         if let c = r.conversation, c.session_type == 1 {
-          if r.record.hasUnread { Button("标为已读") { Task { await mark(c) } } }
+          if r.record.hasUnread { Button("标为已读", systemImage: "envelope.open") { Task { await mark(c) } } }
           ContextLink("聊天设置", systemImage: "gearshape") { IMConversationSettings(conversation: c, uid: uid, name: r.name) }
-          Button(r.record.isMuted ? "开启提醒" : "免打扰") { Task { await mutate(c, .mute) } }
-          Button("删除", role: .destructive) { pending = .one(c) }
+          Button(r.record.isMuted ? "开启提醒" : "免打扰", systemImage: r.record.isMuted ? "bell" : "bell.slash") { Task { await mutate(c, .mute) } }
+          Button("删除", systemImage: "trash", role: .destructive) { pending = .one(c) }
         }
         if r.record.sessionInfo.avatar.mid > 0 {
           NavigationLink("用户空间") {
@@ -192,10 +192,10 @@ struct IMSessions: View {
         Menu {
           ForEach(Array(menu.enumerated()), id: \.offset) { _, item in action(item) }
           if !menu.contains(where: { $0.type == .contacts }) {
-            NavigationLink("通讯录") { DeferredPage { IMContactBook(uid: uid) } }
+            NavigationLink { DeferredPage { IMContactBook(uid: uid) } } label: { Label("通讯录", systemImage: "person.2") }
           }
           if !menu.contains(where: { $0.type == .msgSetting }) {
-            NavigationLink("消息设置") { DeferredPage { IMPreferences(uid: uid) } }
+            NavigationLink { DeferredPage { IMPreferences(uid: uid) } } label: { Label("消息设置", systemImage: "gearshape") }
           }
         } label: {
           Image(systemName: "ellipsis.circle").accessibilityLabel("会话操作")
@@ -264,24 +264,24 @@ struct IMSessions: View {
   }
   @ViewBuilder private func action(_ item: PiliIM_ThreeDotItem) -> some View {
     switch item.type {
-    case .readAll: Button(item.title.isEmpty ? "全部标为已读" : item.title) { pending = .read }
+    case .readAll: Button(item.title.isEmpty ? "全部标为已读" : item.title, systemImage: "envelope.open") { pending = .read }
     case .clearList:
-      Button(item.title.isEmpty ? "清空会话" : item.title, role: .destructive) { pending = .delete }
-    case .msgSetting: NavigationLink("消息设置") { DeferredPage { IMPreferences(uid: uid) } }
-    case .contacts: NavigationLink("通讯录") { DeferredPage { IMContactBook(uid: uid) } }
+      Button(item.title.isEmpty ? "清空会话" : item.title, systemImage: "trash", role: .destructive) { pending = .delete }
+    case .msgSetting: NavigationLink { DeferredPage { IMPreferences(uid: uid) } } label: { Label("消息设置", systemImage: "gearshape") }
+    case .contacts: NavigationLink { DeferredPage { IMContactBook(uid: uid) } } label: { Label("通讯录", systemImage: "person.2") }
     case .upHelper:
       if let url = URL(string: item.url),
         let mid = url.pathComponents.compactMap(Int64.init).first(where: { $0 > 0 })
       {
-        NavigationLink(item.title) {
+        NavigationLink {
           ChatHistory(
             conversation: .init(
               talker_id: mid, session_type: 1, unread_count: nil, last_msg: nil, serviceRecipient: 0
             ),
             name: item.title)
-        }
+        } label: { Label(item.title, systemImage: "person.crop.circle") }
       }
-    default: if let url = httpsURL(item.url) { Link(item.title, destination: url) }
+    default: if let url = httpsURL(item.url) { Link(destination: url) { Label(item.title, systemImage: "safari") } }
     }
   }
   private func label(_ r: Row) -> some View {

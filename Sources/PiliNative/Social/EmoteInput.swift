@@ -70,7 +70,7 @@ struct EmotePalette: View {
                   }
                 }.accessibilityLabel(e.meta?.alias ?? token).contextMenu {
                   Text(e.meta?.alias ?? token)
-                  Button("插入") {
+                  Button("插入", systemImage: "plus.circle") {
                     select(token)
                     if !inline { dismiss() }
                   }

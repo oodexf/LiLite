@@ -78,13 +78,13 @@ private struct ReviewList: View {
       if publishing {
         Menu {
           if !owner.isEmpty {
-            Button("写短评") {
+            Button("写短评", systemImage: "square.and.pencil") {
               editing = nil
               editor = true
             }
           }
           if let u = SeasonReviewPolicy.longEditor(media: media, dark: color == .dark) {
-            Button("写长评") { route = .site(u) }
+            Button("写长评", systemImage: "doc.text") { route = .site(u) }
           }
         } label: {
           Image(systemName: "square.and.pencil").accessibilityLabel("写点评")

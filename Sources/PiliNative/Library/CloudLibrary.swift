@@ -86,7 +86,7 @@ struct CloudLibraryView: View {
           }
         }.contextMenu {
           if allowChanges, let k = kind.resource(v) {
-            Button("选择") {
+            Button("选择", systemImage: "checkmark.circle") {
               selection = [k]
               selecting = true
             }
@@ -171,7 +171,7 @@ struct CloudLibraryView: View {
         }
         if kind.canTransfer && !selecting {
           Menu {
-            Button("播放全部") {
+            Button("播放全部", systemImage: "play.fill") {
               let last: Int = {
                 if case .favorites(let folder) = kind {
                   return max(1, ((folder.media_count ?? 0) + 19) / 20)
@@ -182,14 +182,14 @@ struct CloudLibraryView: View {
                 page: descending && query.isEmpty ? last : 1,
                 descending: descending && query.isEmpty)
             }
-            if PlaybackMemory.enabled { Button("继续播放") { playlist = PlaylistStart(resume: true) } }
+            if PlaybackMemory.enabled { Button("继续播放", systemImage: "clock.arrow.circlepath") { playlist = PlaylistStart(resume: true) } }
             Toggle("点按视频时连续播放", isOn: $playAll)
             if isLater {
               Toggle("按添加时间正序", isOn: $ascending)
-              if allowChanges { Menu("清理稍后再看") {
-                Button("移除已失效视频") { clearKind = 1 }
-                Button("移除已看完视频") { clearKind = 2 }
-                Button("清空整个列表", role: .destructive) { clearKind = 0 }
+              if allowChanges { Menu("清理稍后再看", systemImage: "trash") {
+                Button("移除已失效视频", systemImage: "exclamationmark.circle") { clearKind = 1 }
+                Button("移除已看完视频", systemImage: "checkmark.circle") { clearKind = 2 }
+                Button("清空整个列表", systemImage: "trash", role: .destructive) { clearKind = 0 }
               } }
             }
           } label: {
@@ -204,7 +204,7 @@ struct CloudLibraryView: View {
             if query.isEmpty { Toggle("倒序浏览", isOn: $descending) }
             if allowChanges {
               if case .favorites(let metadata)=kind,(metadata.media_count ?? 0)>1000{
-                Button("手动排序"){issue="超过 1000 条收藏，暂不支持手动排序"}
+                Button("手动排序", systemImage: "arrow.up.arrow.down"){issue="超过 1000 条收藏，暂不支持手动排序"}
               }else{NavigationLink("手动排序") {
                 FavoriteOrder(folder: folder, uid: uid) {
                   order = .mtime

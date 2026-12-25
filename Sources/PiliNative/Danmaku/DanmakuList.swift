@@ -112,9 +112,9 @@ struct DanmakuList: View {
             if b.entryID != nil { trailing(b) }
           }
           .contextMenu {
-            Button("复制内容") { UIPasteboard.general.string = b.text }
+            Button("复制内容", systemImage: "doc.on.doc") { UIPasteboard.general.string = b.text }
             if let sender = b.sender, !sender.isEmpty {
-              Button("屏蔽该发送者") {
+              Button("屏蔽该发送者", systemImage: "nosign") {
                 var s = DanmakuStyle.decode(
                   UserDefaults.standard.data(forKey: DanmakuStyle.key) ?? Data())
                 let stored = Set(s.senders.split(whereSeparator: \.isNewline).map(String.init))

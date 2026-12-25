@@ -38,9 +38,9 @@ struct SpeedSettings: View {
       Section("可选倍速") {
         ForEach(values, id: \.self) { speed in
           Menu {
-            Button("设为默认倍速") { normal = speed }
-            Button("设为长按倍速") { hold = speed }.disabled(automatic)
-            Button("删除", role: .destructive) { save(values.filter { $0 != speed }) }.disabled(
+            Button("设为默认倍速", systemImage: "speedometer") { normal = speed }
+            Button("设为长按倍速", systemImage: "hand.tap") { hold = speed }.disabled(automatic)
+            Button("删除", systemImage: "trash", role: .destructive) { save(values.filter { $0 != speed }) }.disabled(
               speed == 1 || speed == normal || speed == hold)
           } label: {
             HStack(spacing: 8) {

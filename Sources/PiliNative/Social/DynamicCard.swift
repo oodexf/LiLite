@@ -567,8 +567,8 @@ struct DynamicActionBar: View {
       {
         // The list was read with another account, so its like state may not be this account's.
         Menu {
-          Button("点赞") { Task { await thumb(true, user: uid) } }
-          Button("取消点赞") { Task { await thumb(false, user: uid) } }
+          Button("点赞", systemImage: "hand.thumbsup") { Task { await thumb(true, user: uid) } }
+          Button("取消点赞", systemImage: "hand.thumbsup.fill") { Task { await thumb(false, user: uid) } }
         } label: {
           item("hand.thumbsup", count(entry.likeCount) ?? "点赞")
         }.disabled(busy).accessibilityLabel("点赞")

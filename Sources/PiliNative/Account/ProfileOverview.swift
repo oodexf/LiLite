@@ -33,7 +33,7 @@ struct ProfileOverview: View {
             Text("UID " + uid).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
           }
         }.frame(maxWidth: .infinity).contentShape(Rectangle())
-      }.buttonStyle(.plain).contextMenu { Button("登录其他账号") { addAccount = true } }
+      }.buttonStyle(.plain).contextMenu { Button("登录其他账号", systemImage: "person.badge.plus") { addAccount = true } }
       VStack(spacing: 0) {
         HStack(spacing: 0) {
           if Int64(uid) != nil {
@@ -105,16 +105,16 @@ struct ProfileQuickActions: View {
   var body: some View {
     Menu {
       if !NavigationLayout.read(pageLayout).tabs.contains(.home) {
-        NavigationLink("搜索") { DeferredPage { SearchView() } }
+        NavigationLink { DeferredPage { SearchView() } } label: { Label("搜索", systemImage: "magnifyingglass") }
       }
       if let uid = accounts.state.active {
-        NavigationLink("我的评论") { DeferredPage { MyReplies(uid: uid) } }
-        Button(anonymous ? "退出无痕模式" : "进入无痕模式") {
+        NavigationLink { DeferredPage { MyReplies(uid: uid) } } label: { Label("我的评论", systemImage: "text.bubble") }
+        Button(anonymous ? "退出无痕模式" : "进入无痕模式", systemImage: anonymous ? "eye" : "eye.slash") {
           if anonymous { set(false, permanent: true, uid: uid) } else { privacy = true }
         }
       }
       if !accounts.state.accounts.isEmpty {
-        Menu("切换账号") {
+        Menu("切换账号", systemImage: "person.2") {
           ForEach(accounts.state.accounts) { account in
             Button {
               Task { await accounts.select(account.id) }
@@ -133,7 +133,7 @@ struct ProfileQuickActions: View {
         Text("深色").tag("dark")
         Text("跟随系统").tag("system")
       }
-      NavigationLink("设置") { DeferredPage { SettingsView() } }
+      NavigationLink { DeferredPage { SettingsView() } } label: { Label("设置", systemImage: "gearshape") }
     } label: {
       Label("我的选项", systemImage: anonymous && accounts.state.active != nil ? "eye.slash" : "ellipsis")
         .labelStyle(.iconOnly)

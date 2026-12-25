@@ -131,19 +131,19 @@ struct ProfileFullHistory: View {
           }
         } else {
           Menu {
-            Button("选择记录") { selecting = true }
-            Button("删除已看完的记录", role: .destructive) {
+            Button("选择记录", systemImage: "checkmark.circle") { selecting = true }
+            Button("删除已看完的记录", systemImage: "trash", role: .destructive) {
               let finished = loaded.compactMap { key, item in item.record.progress == -1 ? key : nil
               }
               if finished.isEmpty { issue = "当前列表没有已看完的记录" } else { deletion = finished.sorted() }
             }
             if let paused {
-              Button(paused ? "恢复观看记录" : "暂停观看记录") { confirmPause = !paused }
+              Button(paused ? "恢复观看记录" : "暂停观看记录", systemImage: paused ? "play.circle" : "pause.circle") { confirmPause = !paused }
             } else {
-              Button("读取历史记录状态") { Task { await readPause() } }
+              Button("读取历史记录状态", systemImage: "arrow.clockwise") { Task { await readPause() } }
             }
-            Button("清空全部历史", role: .destructive) { confirmClear = true }
-            NavigationLink("观看历史设置") { DeferredPage { HistorySettings(uid: uid) } }
+            Button("清空全部历史", systemImage: "trash", role: .destructive) { confirmClear = true }
+            NavigationLink { DeferredPage { HistorySettings(uid: uid) } } label: { Label("观看历史设置", systemImage: "gearshape") }
           } label: {
             Image(systemName: "ellipsis.circle").accessibilityLabel("观看记录选项")
           }

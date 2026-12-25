@@ -126,10 +126,10 @@ struct GalleryLink<Label: View>: View {
     Group {
       if menu && photos.indices.contains(index) {
         content.contextMenu {
-          Button("查看图片") {
+          Button("查看图片", systemImage: "photo") {
             if side, let rail { rail(.init(photos: photos, index: index)) } else { sheet = true }
           }
-          Button("复制图片地址") { UIPasteboard.general.url = photos[index].url }
+          Button("复制图片地址", systemImage: "link") { UIPasteboard.general.url = photos[index].url }
           GalleryActions(photos: photos, index: index, owner: owner).disabled(owner.busy)
         }.modifier(GalleryFeedback(owner: owner))
       } else {
@@ -238,8 +238,8 @@ struct GalleryViewer: View {
         HStack(spacing: 12) {
           Menu {
             GalleryActions(photos: photos, index: page, owner: owner)
-            Button("复制原图地址") { UIPasteboard.general.url = p.url }
-            Link("在浏览器打开", destination: p.url)
+            Button("复制原图地址", systemImage: "link") { UIPasteboard.general.url = p.url }
+            Link(destination: p.url) { Label("在浏览器打开", systemImage: "safari") }
           } label: {
             Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold))
               .frame(width: 44, height: 44).contentShape(Circle())
@@ -318,8 +318,8 @@ struct NativeGallery: View {
       let p = photos[page]
       Menu {
         GalleryActions(photos: photos, index: page, owner: owner)
-        Button("复制原图地址") { UIPasteboard.general.url = p.url }
-        Link("在浏览器打开", destination: p.url)
+        Button("复制原图地址", systemImage: "link") { UIPasteboard.general.url = p.url }
+        Link(destination: p.url) { Label("在浏览器打开", systemImage: "safari") }
       } label: {
         Image(systemName: "ellipsis.circle").accessibilityLabel("图片操作")
       }.disabled(owner.busy)

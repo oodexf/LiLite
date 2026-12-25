@@ -624,7 +624,7 @@ struct Discussion: View {
     .toolbar {
       if embeddedTitle == nil, folded == nil, dialogue == nil {
         Menu {
-          Button(simple ? "显示完整讨论" : "使用简洁列表") {
+          Button(simple ? "显示完整讨论" : "使用简洁列表", systemImage: simple ? "text.bubble" : "list.bullet") {
             simple.toggle()
             loadedForWriting = false
             foldCard = nil
@@ -1132,13 +1132,13 @@ struct Discussion: View {
         }
         Menu {
           if readAction(r, viewer: active) == nil {
-            Button("点踩") { Task { await change(r, "hate", "1", as: active) } }
-            Button("取消点踩") { Task { await change(r, "hate", "0", as: active) } }
+            Button("点踩", systemImage: "hand.thumbsdown") { Task { await change(r, "hate", "1", as: active) } }
+            Button("取消点踩", systemImage: "hand.thumbsdown.fill") { Task { await change(r, "hate", "0", as: active) } }
           }
           if let owner = subjectOwner, String(owner) == active, r.threadRoot == r.id,
             !r.otherPinned
           {
-            Button(r.reply_control?.is_up_top == true ? "取消置顶" : "置顶") {
+            Button(r.reply_control?.is_up_top == true ? "取消置顶" : "置顶", systemImage: r.reply_control?.is_up_top == true ? "pin.slash" : "pin") {
               Task {
                 await change(r, "top", r.reply_control?.is_up_top == true ? "0" : "1", as: active)
               }
@@ -1147,7 +1147,7 @@ struct Discussion: View {
           Button("分享评论", systemImage: "square.and.arrow.up") { posterReply = r; route = .poster(r.id) }
           Button("举报评论", systemImage: "exclamationmark.bubble") { reported = r }
           if r.mid.map(String.init) == active {
-            Button("检查公开可见性") {
+            Button("检查公开可见性", systemImage: "eye") {
               visibility = VisibilityRequest(
                 .reply(oid: oid, kind: type, root: r.threadRoot, id: r.id), user: active)
             }
@@ -1232,8 +1232,8 @@ struct Discussion: View {
         }.buttonStyle(.plain).disabled(stagedAction.contains(r.id))
       } else {
         Menu {
-          Button("点赞") { Task { await change(r, "action", "1", as: uid) } }
-          Button("取消点赞") { Task { await change(r, "action", "0", as: uid) } }
+          Button("点赞", systemImage: "hand.thumbsup") { Task { await change(r, "action", "1", as: uid) } }
+          Button("取消点赞", systemImage: "hand.thumbsup.fill") { Task { await change(r, "action", "0", as: uid) } }
         } label: {
           likeLabel(r, active: false)
         }.disabled(stagedAction.contains(r.id))

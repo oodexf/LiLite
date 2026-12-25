@@ -219,8 +219,8 @@ struct Inbox: View {
         if owner.mobileToken == nil {
           ToolbarItem(placement: .topBarTrailing) {
             Menu {
-              NavigationLink("移动端授权") { DeferredPage { MobileAuthorization(uid: owner.id) } }
-              NavigationLink("通讯录") { DeferredPage { IMContactBook(uid: owner.id) } }
+              NavigationLink { DeferredPage { MobileAuthorization(uid: owner.id) } } label: { Label("移动端授权", systemImage: "iphone") }
+              NavigationLink { DeferredPage { IMContactBook(uid: owner.id) } } label: { Label("通讯录", systemImage: "person.2") }
             } label: {
               Image(systemName: "ellipsis").accessibilityLabel("消息操作")
             }
@@ -478,11 +478,11 @@ struct WebSessions: View {
       }
       .contextMenu {
         if c.session_type == 1 {
-          if (c.unread_count ?? 0) > 0 { Button("标为已读") { Task { await mark(c) } } }
+          if (c.unread_count ?? 0) > 0 { Button("标为已读", systemImage: "envelope.open") { Task { await mark(c) } } }
           ContextLink("聊天设置", systemImage: "gearshape") {
             IMConversationSettings(conversation: c, uid: uid, name: person?.name)
           }
-          Button((c.is_dnd ?? 0) == 1 ? "开启提醒" : "免打扰") { Task { await update(c, .mute) } }
+          Button((c.is_dnd ?? 0) == 1 ? "开启提醒" : "免打扰", systemImage: (c.is_dnd ?? 0) == 1 ? "bell" : "bell.slash") { Task { await update(c, .mute) } }
         }
       }
     }.id(revision).contextPushHost().navigationTitle(title)
@@ -665,19 +665,19 @@ private struct ChatThread: View {
           if IMForwardContent.read(type: m.msg_type, fields: m.payload) != nil,
             IMHistoryPolicy.key(m.msg_key?.value) != nil, (m.msg_seqno ?? 0) > 0
           {
-            Button("转发给联系人") { forward = m }
+            Button("转发给联系人", systemImage: "arrowshape.turn.up.right") { forward = m }
           }
           if m.msg_type == 1, !m.text.isEmpty {
-            Button("复制文字") { UIPasteboard.general.string = m.text }
+            Button("复制文字", systemImage: "doc.on.doc") { UIPasteboard.general.string = m.text }
           }
         }
-        if !mine, cReportable(m) { Button("举报消息", role: .destructive) { report = m } }
+        if !mine, cReportable(m) { Button("举报消息", systemImage: "exclamationmark.bubble", role: .destructive) { report = m } }
         if conversation.receiver != nil, let uid = m.sender_uid,
           String(uid) == accounts.state.active, m.msg_key != nil,
           m.msg_type != 5, m.msg_status != 1,
           IMHistoryPolicy.key(m.msg_key?.value).map(revoked.contains) != true
         {
-          Button("撤回", role: .destructive) { retract = m }
+          Button("撤回", systemImage: "arrow.uturn.backward", role: .destructive) { retract = m }
         }
       }
     }.piliSheet(item: $forward) { m in

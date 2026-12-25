@@ -24,7 +24,7 @@ struct MusicDetailView: View {
     }.navigationTitle("音乐详情").navigationBarTitleDisplayMode(.inline)
       .toolbar {
         if data != nil {
-          Menu { if let url = MusicRecord.link(id:id) { ShareLink(item:url) }; Button("刷新"){rev += 1} }
+          Menu { if let url = MusicRecord.link(id:id) { ShareLink(item:url) }; Button("刷新", systemImage: "arrow.clockwise"){rev += 1} }
             label:{Label("更多",systemImage:"ellipsis.circle")}
         }
       }.task(id:"\(id):\(account):\(rev)") {
@@ -44,7 +44,7 @@ struct MusicDetailView: View {
       }
       let title = m.music_title ?? "音乐"
       Button { UIPasteboard.general.string = title } label: { Text(title).piliFont(.title,weight:.bold) }
-        .buttonStyle(.plain).contextMenu { Button("复制歌名"){UIPasteboard.general.string = title} }
+        .buttonStyle(.plain).contextMenu { Button("复制歌名", systemImage: "doc.on.doc"){UIPasteboard.general.string = title} }
       ForEach(Array((m.artists_list ?? []).enumerated()),id:\.offset) { _, a in
         if let name = a.name, !name.isEmpty {
           if let mid = a.mid, mid > 0 {

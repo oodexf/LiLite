@@ -18,7 +18,7 @@ struct LiveFollowingCard: View {
         if !subtitle.isEmpty { Text(subtitle).lineLimit(1).font(.caption2).foregroundStyle(.secondary) }
       }
     }.contextMenu {
-      if cover != nil {Button("查看封面"){showCover=true}}
+      if cover != nil {Button("查看封面", systemImage: "photo"){showCover=true}}
     }.piliSheet(isPresented:$showCover){
       if let cover {PiliNavigationStack{NativeGallery([GalleryPicture(cover)],index:0).toolbar{Button("完成"){showCover=false}}}}
     }

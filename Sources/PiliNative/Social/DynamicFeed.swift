@@ -153,10 +153,10 @@ private struct AccountDynamicFeed: View {
   /// row on a large window.
   @ViewBuilder private func actions(glass: Bool) -> some View {
     Menu {
-      NavigationLink("动态筛选") { DeferredPage { CommunityFilterPanel() } }
-      NavigationLink("设置") { DeferredPage { SettingsView() } }
+      NavigationLink { DeferredPage { CommunityFilterPanel() } } label: { Label("动态筛选", systemImage: "line.3.horizontal.decrease") }
+      NavigationLink { DeferredPage { SettingsView() } } label: { Label("设置", systemImage: "gearshape") }
       if !muted.isEmpty {
-        Menu("取消本次隐藏") {
+        Menu("取消本次隐藏", systemImage: "eye") {
           ForEach(muted.keys.sorted(), id: \.self) { mid in
             Button(muted[mid] ?? String(mid)) {
               sessionHides.show(mid, owner: uid)

@@ -57,7 +57,7 @@ struct LocalCreatorBlockList: View {
             }.padding(.vertical, 2).contentShape(Rectangle())
           }
             .swipeActions(allowsFullSwipe: false) { Button("移除", role: .destructive) { removing = id } }
-            .contextMenu { Button("移除", role: .destructive) { removing = id } }
+            .contextMenu { Button("移除", systemImage: "minus.circle", role: .destructive) { removing = id } }
         }
       }
     }
@@ -143,7 +143,7 @@ private struct OnlineCreatorBlockList: View {
           Text("拉黑于 " + added).font(.caption).foregroundStyle(.secondary).padding(.leading, 56)
         }
       }.swipeActions(allowsFullSwipe: false) { Button("移出黑名单", role: .destructive) { removing = user } }
-        .contextMenu { Button("移出黑名单", role: .destructive) { removing = user } }
+        .contextMenu { Button("移出黑名单", systemImage: "minus.circle", role: .destructive) { removing = user } }
     }.id(revision).disabled(busy)
       .confirmationDialog("移出在线黑名单？", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { user in
         Button("移除 " + (user.uname ?? String(user.mid)), role: .destructive) { Task { await remove(user) } }

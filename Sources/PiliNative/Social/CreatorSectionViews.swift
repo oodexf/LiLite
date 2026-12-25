@@ -163,7 +163,7 @@ struct CreatorMediaLink: View {
     } label: {
       MediaRow(cover: row.cover.flatMap(httpsURL), title: row.title, subtitle: row.note)
     }.contextMenu {
-      if row.cover.flatMap(httpsURL) != nil { Button("查看封面") { cover = true } }
+      if row.cover.flatMap(httpsURL) != nil { Button("查看封面", systemImage: "photo") { cover = true } }
     }.piliSheet(isPresented: $cover) {
       if let url = row.cover.flatMap(httpsURL) {
         PiliNavigationStack {

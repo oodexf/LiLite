@@ -53,7 +53,7 @@ struct AboutPanel: View {
             Text(version).foregroundStyle(.secondary).monospacedDigit()
           }
         }
-        .contextMenu { Button("复制版本号") { UIPasteboard.general.string = version } }
+        .contextMenu { Button("复制版本号", systemImage: "doc.on.doc") { UIPasteboard.general.string = version } }
         Link(destination: UpstreamRelease.lilite) {
           Label("项目源码", systemImage: "chevron.left.forwardslash.chevron.right").labelStyle(SettingsIconLabelStyle(color: .gray))
         }
@@ -73,7 +73,7 @@ struct AboutPanel: View {
         if let rev = Bundle.main.object(forInfoDictionaryKey: "PiliNativeSourceRevision") as? String
         {
           LabeledContent("源码修订", value: String(rev.prefix(12))).monospacedDigit().contextMenu {
-            Button("复制完整修订") { UIPasteboard.general.string = rev }
+            Button("复制完整修订", systemImage: "doc.on.doc") { UIPasteboard.general.string = rev }
           }
         }
       }
@@ -81,7 +81,7 @@ struct AboutPanel: View {
         NavigationLink { DeferredPage { DiagnosticView() } } label: {
           Label("错误日志", systemImage: "waveform.path.ecg").labelStyle(SettingsIconLabelStyle(color: .gray))
         }.contextMenu {
-          Button("清空日志", role: .destructive) { confirmLogs = true }
+          Button("清空日志", systemImage: "trash", role: .destructive) { confirmLogs = true }
         }
         Button {
           confirmCache = true

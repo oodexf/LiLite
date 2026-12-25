@@ -194,7 +194,7 @@ private struct ScopedEngagement: View {
             title: caption("收藏", counts?.favorite), active: state.starred, icon: .starFill,
             pulse: starPulse &+ animation)
         }.accessibilityLabel("收藏")
-        .contextMenu { Button("选择收藏夹") { pick = true } }
+        .contextMenu { Button("选择收藏夹", systemImage: "folder") { pick = true } }
       }
       if let extras { extras }
     }.environment(\.engagementFills, counts != nil)}}.buttonStyle(ActionPressStyle()).disabled(busy)
