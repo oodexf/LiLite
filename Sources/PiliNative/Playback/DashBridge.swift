@@ -2,7 +2,7 @@ import Foundation
 import Network
 
 extension BiliAPI {
-  func formats(_ bvid: String, cid: Int64, language: String? = nil, expectedAccount: String? = nil, forCache: Bool = false)
+  func formats(_ bvid: String, cid: Int64, language: String? = nil, expectedAccount: String? = nil, forCache: Bool = false, supplement: Bool = true)
     async throws -> DashFormats
   {
     struct Play: Decodable {
@@ -27,7 +27,7 @@ extension BiliAPI {
     guard let d = p.dash else { throw ServiceError("这个视频没有分轨播放地址") }
     var result = d.filteringVideo { packet.grant.permits($0, guest: owner.isEmpty) }.withLanguages(p.language, p.cur_language, volume: p.volume)
     result.isPreview = packet.grant.preview
-    if let missing = result.missingBelowHighest(packet.grant.advertisedQualities.filter { packet.grant.permits($0, guest: owner.isEmpty) }) {
+    if supplement, let missing = result.missingBelowHighest(packet.grant.advertisedQualities.filter { packet.grant.permits($0, guest: owner.isEmpty) }) {
       do {
         let supplemental = try await request(missing)
         guard (try await AccountJar.shared.current(.role(.video))?.id ?? "") == owner else { throw ServiceError("视频账号已切换") }

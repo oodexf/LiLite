@@ -1,5 +1,6 @@
 import AVFoundation
 import Combine
+import PiliWire
 
 @MainActor
 final class PlayerModel: ObservableObject {
@@ -697,6 +698,43 @@ final class PlayerModel: ObservableObject {
   }
   var lineReference: URL? { reference }
   var lineSampleOwner: String? { activeVideoOwner }
+  @Published private(set) var trialStatus: QualityTrialGateway.Status?
+  @Published private(set) var trialRequest: UUID?
+
+  /// Query from the quality menu only. Activation must follow an explicit user action.
+  /// Eligibility is not a playback grant. Only a fresh playurl response changes the menu.
+  func requestQualityTrial(activate: Bool) async throws {
+    guard trialRequest == nil, !switching, episodeSource == nil, let cid = activeCID,
+      let bvid = timeline.source?.bvid, let aid = activeAID ?? ArchiveNumber.av(bvid),
+      let owner = activeVideoOwner, !owner.isEmpty else { throw ServiceError("当前视频无法请求画质试用") }
+    if activate && trialStatus?.eligible != true { throw ServiceError("请先确认试用资格") }
+    let gen = generation, stamp = switchStamp, request = UUID()
+    trialRequest = request
+    defer { if trialRequest == request { trialRequest = nil } }
+    guard try await AccountJar.shared.localOwner(.role(.video)) == owner,
+      generation == gen, switchStamp == stamp else { throw CancellationError() }
+    try Task.checkCancellation()
+    trialStatus = nil
+    let status = try await QualityTrialGateway.request(aid: aid, cid: cid, bvid: bvid, activate: activate) { body in
+      try await BiliAPI.shared.mobileCall(QualityTrialGateway.path, body, uid: owner,
+        needsToken: true, readOnly: !activate)
+    }
+    try Task.checkCancellation()
+    guard try await AccountJar.shared.localOwner(.role(.video)) == owner,
+      generation == gen, switchStamp == stamp, activeCID == cid else { throw CancellationError() }
+    trialStatus = status
+    guard activate else { return }
+    formatTask?.cancel()
+    let options = try await BiliAPI.shared.formats(bvid, cid: cid, language: spokenLanguage,
+      expectedAccount: owner, supplement: false)
+    try Task.checkCancellation()
+    guard generation == gen, switchStamp == stamp, activeCID == cid else { throw CancellationError() }
+    guard !options.isPreview, options.video.contains(where: supportsVideo) else {
+      throw ServiceError("未取得可播放的试用画质")
+    }
+    adoptFormats(options)
+  }
+
   func reloadPlayback()async{
     guard !switching,let owner=activeVideoOwner,let cid=activeCID else{return}
     if legacyPlan != nil { await changeLegacy(quality, language: spokenLanguage); return }
@@ -900,7 +938,7 @@ final class PlayerModel: ObservableObject {
     _ id: Int, candidate: DashFormats? = nil, manualVideo: Bool = false, manualAudio: Int? = nil,
     decoderRoutes: [NativeVideoRoute]? = nil
   ) async {
-    if candidate == nil, legacyPlan != nil {
+    if candidate == nil, legacyPlan != nil, dash == nil {
       await changeLegacy(id, language: spokenLanguage, routes: decoderRoutes, manual: manualVideo); return
     }
     guard let dash = candidate ?? self.dash, let reference else { return }
@@ -1353,6 +1391,8 @@ final class PlayerModel: ObservableObject {
     if wantsStart { ListenQueue.shared.stop() }
   }
   func stop() {
+    trialStatus = nil
+    trialRequest = nil
     chosenAddresses=nil
     systemMedia.close()
     soundTask?.cancel()
