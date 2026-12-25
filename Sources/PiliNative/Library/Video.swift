@@ -10,6 +10,9 @@ struct Video: Decodable, Identifiable, Hashable {
     let type: String
     let reasons: [FeedReason]?
   }
+  var dimension: VideoDimensions? = nil
+  var verticalHint: Bool? = nil
+  var isVertical: Bool? { dimension?.vertical ?? verticalHint }
   var recommendationReason: String? = nil, recommendLink: String? = nil,
     recommendGoto: String? = nil
   var recommendResource: Int64? = nil, recommendMenu: [FeedMenu]? = nil
