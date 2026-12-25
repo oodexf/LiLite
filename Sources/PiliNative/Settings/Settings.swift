@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct NativePrefs: Codable {
   var dynamicRegex: String?
   var hideGoods: Bool?
+  var dynamicActions: String?
   var typeface: TypefaceChoice?
   var visualFPS: Int?
   var speeds: [Double]?
@@ -61,6 +62,7 @@ struct NativePrefs: Codable {
     p.audioQuality = d.integer(forKey: "play.audioQuality")
     p.dynamicRegex = d.string(forKey: "social.dynamicRegex")
     p.hideGoods = d.bool(forKey: "social.hideGoods")
+    p.dynamicActions = d.string(forKey: DynamicActionSlots.key)
     p.typeface = TypefaceChoice.current(d)
     p.visualFPS = d.integer(forKey: "display.fps")
     p.speeds = SpeedPresets.current(d)
@@ -139,6 +141,9 @@ struct NativePrefs: Codable {
     if let dynamicRegex, !dynamicRegex.isEmpty {
       _ = try NSRegularExpression(pattern: dynamicRegex, options: .caseInsensitive)
     }
+    if let dynamicActions, !DynamicActionSlots.valid(dynamicActions) {
+      throw ServiceError("动态卡片按钮设置无效")
+    }
     try typeface?.validate()
     guard (0...1000).contains(visualFPS ?? 0) else { throw ServiceError("刷新率设置无效") }
     try layout?.validate()
@@ -170,6 +175,7 @@ struct NativePrefs: Codable {
     if let layoutBytes { d.set(layoutBytes, forKey: NavigationLayout.key) }
     d.set(dynamicRegex ?? "", forKey: "social.dynamicRegex")
     d.set(hideGoods ?? false, forKey: "social.hideGoods")
+    d.set(dynamicActions ?? DynamicActionSlots.fallbackRaw, forKey: DynamicActionSlots.key)
     CustomTypefaces.restore(fonts)
     d.set(fontBytes, forKey: TypefaceChoice.key)
     d.set(visualFPS ?? 0, forKey: "display.fps")

@@ -27,6 +27,7 @@ CaptionStylePanel/背景不透明度
 CommunityFilterPanel/UP 主面板
 CommunityFilterPanel/公开动态和转发
 CommunityFilterPanel/动态
+CommunityFilterPanel/动态卡片按钮
 CommunityFilterPanel/发布后检查公开可见性
 CommunityFilterPanel/屏蔽动态关键词（正则表达式）
 CommunityFilterPanel/展开正在直播的 UP 主

@@ -89,6 +89,9 @@ struct CommunityFilterPanel: View {
           .settingAnchor("CommunityFilterPanel/显示争议信息")
         SettingToggle(title: "显示动态详情操作栏", symbol: "rectangle.bottomthird.inset.filled", color: .gray, isOn: $actionBar)
           .settingAnchor("CommunityFilterPanel/显示动态详情操作栏")
+        NavigationLink { DynamicActionSlotsPanel() } label: {
+          SettingsRowLabel(title: "动态卡片按钮", symbol: "hand.tap", color: .gray)
+        }.settingAnchor("CommunityFilterPanel/动态卡片按钮")
         SettingToggle(title: "隐藏带货动态", symbol: "cart.badge.minus", color: .red, isOn: $goods)
           .settingAnchor("CommunityFilterPanel/隐藏带货动态")
       }.settingAnchor("CommunityFilterPanel/动态")
