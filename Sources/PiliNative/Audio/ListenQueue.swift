@@ -80,6 +80,7 @@ struct ListenTrack: Codable, Identifiable, Equatable {
   private var rateObserver: NSKeyValueObservation?
   private var sessionEvents: PlaybackSessionEvents?
   private let history = CloudWatchProgress()
+  private var offlineAudio: OfflineAudioLease?
   private var memoryID: String?
   private var lastSaved = 0
   private var owner: String?
@@ -230,11 +231,16 @@ struct ListenTrack: Codable, Identifiable, Equatable {
       clock < Double(Int32.max), duration.isFinite, duration > 0, clock >= 0
     else { return }
     if final || abs(Int(clock) - lastSaved) >= 8 {
+      if let offlineAudio {
+        OfflineWatchBook.store(offlineAudio.token, viewer: owner, seconds: clock, duration: duration)
+        lastSaved = Int(clock)
+        return
+      }
       PlaybackMemory.store(memoryID, seconds: clock, duration: duration)
       lastSaved = Int(clock)
       storeMark()
     }
-    if current.songID == nil { history.record(clock, duration: duration, final: final) }
+    if offlineAudio == nil, current.songID == nil { history.record(clock, duration: duration, final: final) }
   }
   func reloadSegments() {
     sponsorTask?.cancel()
@@ -407,15 +413,9 @@ struct ListenTrack: Codable, Identifiable, Equatable {
     VideoInterruptionRecovery.shared.clear()
     if anchor == nil { add(track) }
     resetPlayer()
-    if local {
-      serviceQueue = false
-      catalog.open(track, owner: owner)
-    } else if anchor != nil && !serviceQueue {
-      catalog.open(track, owner: owner)
-    } else if anchor == nil {
-      serviceQueue = true
-      catalog.open(track, owner: owner)
-    }
+    let openCatalog = local || anchor == nil || !serviceQueue
+    if local { serviceQueue = false }
+    else if anchor == nil { serviceQueue = true }
     anchorID = anchor ?? track.id
     current = track
     wantsSound = true
@@ -436,76 +436,92 @@ struct ListenTrack: Codable, Identifiable, Equatable {
     player.defaultRate = Float(speed)
     catalog.hydrated = { [weak self] in self?.hydrateCurrent() }
     monitorAudio(epoch: epoch)
-    reloadSegments()
     let token = epoch
-    if track.songID == nil, track.archiveTitle == nil {
-      partsTask = Task {
-        guard let archive = try? await BiliAPI.shared.detail(track.bvid), !Task.isCancelled,
-          epoch == token
-        else { return }
-        let richer = ListenTrack(archive, cid: track.cid, origin: track.origin)
-        current = richer
-        if let i = tracks.firstIndex(where: { $0.id == track.id }) {
-          tracks[i] = richer
-          save()
-        }
-      }
-    }
     task = Task { [weak self] in
       guard let self else { return }
       do {
         let state = try await AccountJar.shared.presentedState()
         guard state.active == owner else { throw ServiceError("账号已切换") }
-        let source = try await BiliAPI.shared.listeningMedia(
-          track, owner: owner, videoOwner: state.owner(.role(.video)))
+        let cached = track.songID == nil ? try await Downloads.shared.localAudio(
+          bvid: track.bvid, cid: track.cid, owner: state.owner(.role(.video)) ?? "") : nil
         guard epoch == token, !Task.isCancelled else { return }
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playback, mode: .default)
-        if wantsSound { try session.setActive(true) }
-        media = source
-        if track.songID == nil {
-          var fields = ["cid": String(track.cid), "type": "3", "bvid": track.bvid]
-          if let ep = track.episodeSource {
-            fields["type"] = ep.course ? "10" : "4"
-            fields["epid"] = String(ep.id)
-            if ep.course {
-              fields["aid"] = track.objectID.map(String.init)
-              fields["bvid"] = nil
+        if let cached {
+          catalog.reset()
+          serviceQueue = false
+          let session = AVAudioSession.sharedInstance()
+          try session.setCategory(.playback, mode: .default)
+          if wantsSound { try session.setActive(true) }
+          let resume = offset ?? OfflineWatchBook.read(cached.token, viewer: owner)?.start ?? 0
+          try openLine([cached.url][...], reference: cached.url, offset: resume, epoch: token,
+            localAudio: cached.url)
+          offlineAudio = cached
+        } else {
+          if openCatalog { catalog.open(track, owner: owner) }
+          reloadSegments()
+          if track.songID == nil, track.archiveTitle == nil {
+            partsTask = Task {
+              guard let archive = try? await BiliAPI.shared.detail(track.bvid), !Task.isCancelled,
+                epoch == token
+              else { return }
+              let richer = ListenTrack(archive, cid: track.cid, origin: track.origin)
+              current = richer
+              if let i = tracks.firstIndex(where: { $0.id == track.id }) {
+                tracks[i] = richer
+                save()
+              }
             }
           }
-          if !source.preview { history.begin(uid: state.owner(.role(.heartbeat)), fields: fields) }
-        }
-        var bridgeURL: URL?
-        if let plan = source.legacy {
-          let bridge = LegacyDURLPlayback(plan, audioOnly: true)
-          do {
-            let url = try await bridge.start()
-            try Task.checkCancellation(); try await source.authorize()
-            guard token == epoch else { throw CancellationError() }
-            legacyBridge = bridge; bridgeURL = url
-          } catch { bridge.close(); throw error }
-        } else if let stream = source.stream, AudioSegment.supports(stream.codecs),
-          !AudioFilterChoice.current(source.volume).isEmpty,
-          ByteSpan(stream.SegmentBase.Initialization) != nil,
-          ByteSpan(stream.SegmentBase.indexRange) != nil
-        {
-          let bridge = DashBridge(
-            reference: source.reference, expectedOwner: source.grantOwner ?? "",
-            expectedRole: source.role)
-          do {
-            let url = try await bridge.startAudio(stream, volume: source.volume)
-            try Task.checkCancellation()
-            guard token == epoch else { throw CancellationError() }
-            audioBridge = bridge
-            bridgeURL = url
-          } catch {
-            bridge.close()
-            throw error
+          let source = try await BiliAPI.shared.listeningMedia(
+            track, owner: owner, videoOwner: state.owner(.role(.video)))
+          guard epoch == token, !Task.isCancelled else { return }
+          let session = AVAudioSession.sharedInstance()
+          try session.setCategory(.playback, mode: .default)
+          if wantsSound { try session.setActive(true) }
+          media = source
+          if track.songID == nil {
+            var fields = ["cid": String(track.cid), "type": "3", "bvid": track.bvid]
+            if let ep = track.episodeSource {
+              fields["type"] = ep.course ? "10" : "4"
+              fields["epid"] = String(ep.id)
+              if ep.course {
+                fields["aid"] = track.objectID.map(String.init)
+                fields["bvid"] = nil
+              }
+            }
+            if !source.preview { history.begin(uid: state.owner(.role(.heartbeat)), fields: fields) }
           }
+          var bridgeURL: URL?
+          if let plan = source.legacy {
+            let bridge = LegacyDURLPlayback(plan, audioOnly: true)
+            do {
+              let url = try await bridge.start()
+              try Task.checkCancellation(); try await source.authorize()
+              guard token == epoch else { throw CancellationError() }
+              legacyBridge = bridge; bridgeURL = url
+            } catch { bridge.close(); throw error }
+          } else if let stream = source.stream, AudioSegment.supports(stream.codecs),
+            !AudioFilterChoice.current(source.volume).isEmpty,
+            ByteSpan(stream.SegmentBase.Initialization) != nil,
+            ByteSpan(stream.SegmentBase.indexRange) != nil
+          {
+            let bridge = DashBridge(
+              reference: source.reference, expectedOwner: source.grantOwner ?? "",
+              expectedRole: source.role)
+            do {
+              let url = try await bridge.startAudio(stream, volume: source.volume)
+              try Task.checkCancellation()
+              guard token == epoch else { throw CancellationError() }
+              audioBridge = bridge
+              bridgeURL = url
+            } catch {
+              bridge.close()
+              throw error
+            }
+          }
+          try openLine(
+            source.urls[...], reference: source.reference, offset: startAt, epoch: token,
+            localAudio: bridgeURL)
         }
-        try openLine(
-          source.urls[...], reference: source.reference, offset: startAt, epoch: token,
-          localAudio: bridgeURL)
         periodic = player.addPeriodicTimeObserver(
           forInterval: .init(seconds: 1, preferredTimescale: 1), queue: .main
         ) { [weak self] t in
@@ -573,6 +589,7 @@ struct ListenTrack: Codable, Identifiable, Equatable {
     end = nil
     failedEnd = nil
     player.replaceCurrentItem(with: nil)
+    offlineAudio = nil
     loader?.stop()
     loader = nil
   }
@@ -605,10 +622,10 @@ struct ListenTrack: Codable, Identifiable, Equatable {
       if lines.count > 1 && localAudio == nil {
         try? owner.openLine(lines.dropFirst(), reference: reference, offset: at, epoch: token)
       } else {
+        owner.pause()
         owner.clearLine()
         owner.issue = message ?? "无法播放音轨"
         owner.loading = false
-        owner.pause()
       }
     }
     itemObserver = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
@@ -646,6 +663,7 @@ struct ListenTrack: Codable, Identifiable, Equatable {
     ) { [weak self] _ in
       Task { @MainActor in
         guard let self, self.epoch == token, self.player.currentItem === item else { return }
+        if self.offlineAudio != nil { self.clock = self.duration; self.persist(final: true) }
         if PlaybackSleepTimer.shared.didFinish(self.player) {
           self.pause()
           return
@@ -657,7 +675,7 @@ struct ListenTrack: Codable, Identifiable, Equatable {
   private func installCommands() {
     if let t = current {
       systemMedia.bind(
-        player, title: .init(title: t.title, artist: t.artist, cover: httpsURL(t.cover)), video: false,
+        player, title: .init(title: t.title, artist: t.artist, cover: offlineAudio == nil ? httpsURL(t.cover) : nil), video: false,
         play: { [weak self] in self?.resume() }, pause: { [weak self] in self?.pause() },
         seek: { [weak self] in self?.seek($0) }, next: { [weak self] in self?.step(1) },
         previous: { [weak self] in self?.step(-1) })
