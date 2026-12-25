@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PageList<Item: Identifiable, Row: View>: View where Item.ID: Hashable {
   let empty: String
+  var endText = "没有更多了"
   @Environment(\.homeFeedBottomClearance) private var bottomClearance
   var focus: Item.ID? = nil
   var grid = false
@@ -183,7 +184,7 @@ struct PageList<Item: Identifiable, Row: View>: View where Item.ID: Hashable {
       } else if loaded && items.isEmpty {
         ContentUnavailableView(empty, systemImage: "tray").padding(.top, 40)
       } else if loaded && next == nil {
-        Text("没有更多了").font(.footnote).foregroundStyle(.tertiary).frame(maxWidth: .infinity)
+        Text(endText).font(.footnote).foregroundStyle(.tertiary).frame(maxWidth: .infinity)
           .padding(.vertical, 12)
       }
     }
