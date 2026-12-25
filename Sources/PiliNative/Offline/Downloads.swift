@@ -164,6 +164,7 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
     releaseExitTransfers(await session.allTasks, owner: uid)
   }
   private var removingTokens = Set<String>()
+  private var foregroundRetry: Task<Void, Never>?
   private var foregroundObserver: NSObjectProtocol?
   private static var playbackLeaseKey: UInt8 = 0
   let directory: URL
@@ -211,7 +212,15 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
     foregroundObserver = NotificationCenter.default.addObserver(
       forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
     ) { [weak self] _ in
-      Task { @MainActor in await self?.retryStorage() }
+      Task { @MainActor in
+        self?.foregroundRetry?.cancel()
+        self?.foregroundRetry = Task { @MainActor [weak self] in
+          do { try await Task.sleep(for: .milliseconds(750)) } catch { return }
+          guard !Task.isCancelled else { return }
+          self?.foregroundRetry = nil
+          await self?.retryStorage()
+        }
+      }
     }
     Task { await readyIndex(); await reconcile(list) }
   }

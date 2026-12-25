@@ -3,6 +3,7 @@ import SwiftUI
 
 @main struct PiliNativeApp: App {
   init() {
+    ForegroundTrace.shared.install()
     _ = MediaNetwork.shared
   }
   @AppStorage(TypefaceChoice.key) private var faceData = Data()
@@ -57,6 +58,7 @@ import SwiftUI
         }
         .task(id: "\(accounts.state.active ?? ""):\(phase == .active):\(autoVipExperience)") {
           if phase == .active, autoVipExperience {
+            do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
             await VipExperienceCoordinator.shared.run(account: accounts.state.active)
           }
         }

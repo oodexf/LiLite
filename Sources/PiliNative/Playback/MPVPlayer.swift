@@ -102,7 +102,7 @@ import UIKit
             self.refreshBackgroundPolicy()
           } else if note.name == UIApplication.didBecomeActiveNotification {
             self.inactive = false
-            self.renderer.setSuspended(false)
+            ForegroundTrace.shared.measureRenderer { self.renderer.setSuspended(false) }
             self.core.rebindVideo(hardware: self.preferredHardware, enabled: !self.audioOnly, position: position, rate: rate, host: host)
             self.picture?.didBecomeActive()
             PlaybackSleepTimer.shared.check()
