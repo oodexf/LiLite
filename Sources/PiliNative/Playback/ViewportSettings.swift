@@ -59,12 +59,20 @@ struct ViewportAspect: Layout {
 struct PlaybackEdgeInsets: ViewModifier {
   var fullscreen = false
   @AppStorage("player.edgeToEdge") private var edges = false
+  /// An iPad video page laid out side by side keeps the status bar hidden, as upstream 1.0.47 does.
+  /// Fullscreen hides it too, so leaving fullscreen no longer flashes it back in while the cover
+  /// goes away with UIKit animations held off (`CoverTransition`, #14). Same test as the detail
+  /// page's `wideViewport`.
+  @State private var padSplit = false
   func body(content: Content) -> some View {
     // Fullscreen, the picture always fills the screen (the reference player's look); its
     // controls keep to the window's safe area themselves (Theater reads `WindowMetrics`).
     content.ignoresSafeArea(
       .container, edges: fullscreen ? .all : edges ? [.top, .horizontal] : []
     )
-    .statusBarHidden(edges || fullscreen)
+    .onGeometryChange(for: Bool.self) {
+      UIDevice.current.userInterfaceIdiom == .pad && $0.size.width > $0.size.height && $0.size.width >= 540
+    } action: { padSplit = $0 }
+    .statusBarHidden(edges || fullscreen || padSplit)
   }
 }
