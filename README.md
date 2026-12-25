@@ -4,7 +4,7 @@
 
 # 轻哩 LiLite · 哔哩哔哩第三方 iOS / Mac 客户端
 
-[官网](https://www.liuliu.life) · [TestFlight 公测](https://testflight.apple.com/join/5X64cbk5) · [Mac 版](https://github.com/liuliuya2333/LiLite-Mac) · [常见问题](#常见问题)
+[本分支发布](https://github.com/oodexf/LiLite/releases) · [构建配置](docs/fork.md) · [常见问题](#常见问题)
 
 <p align="center">
   <img alt="iOS 17+" src="https://img.shields.io/badge/iOS-17%2B-3F8DF5?style=flat-square&logo=apple&logoColor=white">
@@ -52,11 +52,11 @@
 
 ### iPhone / iPad
 
-在 iPhone 或 iPad 上[加入轻哩 TestFlight 公共测试](https://testflight.apple.com/join/5X64cbk5)，按页面提示安装。以后的更新也在 TestFlight 里获取。
+请查看 [fork 发布页](https://github.com/oodexf/LiLite/releases) 或[自行构建](docs/fork.md)。
 
 - 支持 iOS 17+。
 
-### Mac
+### Mac（上游独立项目）
 
 Mac 版在单独的仓库 [LiLite-Mac](https://github.com/liuliuya2333/LiLite-Mac) 发布：[下载最新版](https://github.com/liuliuya2333/LiLite-Mac/releases/latest)（`LiLite-Mac-版本号.zip`），解压后把「轻哩」拖进「应用程序」。已用 Developer ID 签名并经过苹果公证，双击即可打开。Mac 上的问题请到那边反馈。
 

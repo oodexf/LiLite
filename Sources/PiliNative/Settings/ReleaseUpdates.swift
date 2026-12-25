@@ -4,7 +4,7 @@ struct UpstreamRelease: Codable, Identifiable {
   let tag_name: String, created_at: Date, body: String?, draft: Bool?, prerelease: Bool?
   var id: String { tag_name }
   /// This app's own repository (轻哩 LiLite): source, releases and issue reports.
-  static let lilite = URL(string: "https://github.com/liuliuya2333/LiLite")!
+  static let lilite = URL(string: "https://github.com/oodexf/LiLite")!
   static let project = lilite
   /// The installed version; a release tagged above it is offered as an update.
   static let pinned = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
@@ -36,7 +36,7 @@ struct UpstreamRelease: Codable, Identifiable {
   @Published private(set) var issue: String?
   @Published var offer: UpstreamRelease?
   private var attempted = false
-  private let cache = "updates.lastRelease.lilite"
+  private let cache = "updates.lastRelease.oodexf"
   private init() {
     let key = cache
     Task {
@@ -56,15 +56,15 @@ struct UpstreamRelease: Codable, Identifiable {
       try Task.checkCancellation()
       latest = found
       if automatic, found.newer, (UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true),
-        UserDefaults.standard.string(forKey: "updates.notified") != found.tag_name {
+        UserDefaults.standard.string(forKey: "updates.oodexf.notified") != found.tag_name {
         offer = found
-        UserDefaults.standard.set(found.tag_name, forKey: "updates.notified")
+        UserDefaults.standard.set(found.tag_name, forKey: "updates.oodexf.notified")
       }
     } catch { if !Task.isCancelled { issue = error.localizedDescription } }
   }
   // AsyncBytes iteration can resume thousands of times; none of it belongs on MainActor.
   nonisolated private static func fetchRelease(cache: String) async throws -> UpstreamRelease {
-      let endpoint = URL(string: "https://api.github.com/repos/liuliuya2333/LiLite/releases?per_page=1")!
+      let endpoint = URL(string: "https://api.github.com/repos/oodexf/LiLite/releases?per_page=1")!
       var req = URLRequest(url: endpoint, timeoutInterval: 15)
       req.setValue("LiLite", forHTTPHeaderField: "User-Agent")
       req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")

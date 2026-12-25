@@ -21,3 +21,5 @@ xcuserdata/
 !Wire/Package.resolved
 !Wire/Tests/
 !Wire/Tests/**
+
+GoogleService-Info.plist

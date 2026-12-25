@@ -1,5 +1,6 @@
 """Validate the actual iOS package before copying it out of the xtool staging directory."""
 import argparse
+import os
 from datetime import datetime, timezone
 import plistlib
 import re
@@ -10,7 +11,7 @@ from apple_seal import verify_development
 from pathlib import Path
 
 MULTICAST = "com.apple.developer.networking.multicast"
-BASE_BUNDLE_ID = "com.liuliuya.PiliNative"
+BASE_BUNDLE_ID = os.environ.get("PILI_BUNDLE_ID", "com.oodexf.LiLite")
 
 def require(ok, reason):
     if not ok:
@@ -106,6 +107,8 @@ def main():
         require(len(matches) == 1, "Expected exactly one main app")
         info = plistlib.loads(z.read(matches[0]))
         prefix = matches[0][:-len("Info.plist")]
+        if not args.firebase_plist:
+            require(prefix + "GoogleService-Info.plist" not in names, "Unexpected Firebase configuration")
         if args.firebase_plist:
             config = prefix + "GoogleService-Info.plist"
             require(config in names and plistlib.loads(z.read(config)) ==

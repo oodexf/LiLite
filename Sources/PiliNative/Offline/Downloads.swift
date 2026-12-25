@@ -110,7 +110,7 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
 
 @MainActor final class Downloads: ObservableObject {
   static let shared = Downloads()
-  static let sessionID = "com.liuliuya.PiliNative.offline.v1"
+  static let sessionID = (Bundle.main.bundleIdentifier ?? "com.oodexf.LiLite") + ".offline.v1"
   @Published private(set) var list: [OfflineVideo] = []
   let progress = DownloadProgress()
   @Published var issue: String?
