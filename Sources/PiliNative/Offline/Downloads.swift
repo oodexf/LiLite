@@ -939,7 +939,7 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
       if mode == .all || mode == .captions {
         await attempt("字幕") { try await OfflineExtras.updateCaptions(v, dir: dir) }
       }
-      if !v.isAudioOnly, mode == .all || mode == .minimal || mode == .art {
+      if mode == .all || mode == .minimal || mode == .art {
         await attempt("封面") { try await OfflineExtras.updateCover(v, dir: dir) }
       }
       if !v.isAudioOnly, mode == .segments
@@ -1137,7 +1137,8 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
       list.contains(where: { $0.token == row.token && $0.phase == .saved }),
       !removingTokens.contains(row.token), let url = files.files["audio"]
     else { throw ServiceError("音频缓存已不可用") }
-    return OfflineAudioLease(url: url, token: row.token, files: files)
+    return OfflineAudioLease(url: url, token: row.token, files: files, quality: row.audioQuality,
+      cover: extraDirectory(row).appendingPathComponent("cover.jpg"))
   }
   func playerItem(_ v: OfflineVideo) async throws -> AVPlayerItem {
     guard Self.valid(v), v.phase == .saved else { throw ServiceError("媒体未就绪") }
@@ -1204,4 +1205,6 @@ struct OfflineAudioLease {
   let url: URL
   let token: String
   fileprivate let files: OfflinePlaybackFiles
+  let quality: Int?
+  let cover: URL
 }

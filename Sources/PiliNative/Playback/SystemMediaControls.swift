@@ -7,6 +7,7 @@ struct SystemMediaTitle {
   let title: String
   var artist: String? = nil
   var cover: URL? = nil
+  var localCover: URL? = nil
   var live = false
 }
 
@@ -122,25 +123,27 @@ struct SystemMediaTitle {
     previous?.adopt()
   }
   func updateMetadata(_ value: SystemMediaTitle) {
-    let changed = title.cover != value.cover
+    let changed = title.cover != value.cover || title.localCover != value.localCover
     title = value
     if changed && ownsSession { refreshCover() }
     publish()
   }
   private func refreshCover() {
     coverTask?.cancel(); coverTask = nil; artwork = nil
-    if let url = title.cover {
-        let token = stamp
-        coverTask = Task { [weak self] in
-          guard
-            let pic = try? await ArtworkStore.shared.image(
-              url, pixels: 480, maximum: 3 * 1024 * 1024),
-            !Task.isCancelled, let self, self.stamp == token, self.title.cover == url, self.ownsSession
-          else { return }
-          self.artwork = MPMediaItemArtwork(boundsSize: pic.size) { _ in pic }
-          self.publish()
-        }
+    let token = stamp, url = title.cover, local = title.localCover
+    coverTask = Task { [weak self] in
+      var image: UIImage?
+      if let local {
+        image = await Task.detached(priority: .utility) { UIImage(contentsOfFile: local.path) }.value
       }
+      if image == nil, !Task.isCancelled, let url {
+        image = try? await ArtworkStore.shared.image(url, pixels: 480, maximum: 3 * 1024 * 1024)
+      }
+      guard let pic = image, !Task.isCancelled, let self, self.stamp == token,
+        self.title.cover == url, self.title.localCover == local, self.ownsSession else { return }
+      self.artwork = MPMediaItemArtwork(boundsSize: pic.size) { _ in pic }
+      self.publish()
+    }
   }
   private func install() {
     commands = UUID()
