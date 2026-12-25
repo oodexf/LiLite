@@ -960,19 +960,22 @@ struct Discussion: View {
           ReplyAvatar(member: r.member, size: 36)
         }
       }.padding(.top, -2)
-      // The official row: name; the comment at body size; then time, place and 回复 on the
-      // left of the like row. Nothing sits between the name and the comment.
+      // The official row since upstream 1.0.50: name, with time and place under it; the comment
+      // at body size; then 赞、踩、分享、回复 in one row of the same icons.
       VStack(alignment: .leading, spacing: 0) {
-        HStack(alignment: .center, spacing: 5) {
-          let author = ReplyAuthorLabel(member: r.member, isOwner: isOwner, showsAvatar: false,
-            plainName: .secondary)
-            .font(.subheadline)
-          if let mid = r.mid, mid > 0 {
-            Button { TouchFeedback.light(); route = .space(mid, r.member?.uname ?? "用户") }
-              label: { author }.buttonStyle(.plain)
-          } else { author }
-          if isOwner { replyTag("UP", tint: .pink) }
-          Spacer(minLength: 4)
+        VStack(alignment: .leading, spacing: 2) {
+          HStack(alignment: .center, spacing: 5) {
+            let author = ReplyAuthorLabel(member: r.member, isOwner: isOwner, showsAvatar: false,
+              plainName: .secondary)
+              .font(.subheadline)
+            if let mid = r.mid, mid > 0 {
+              Button { TouchFeedback.light(); route = .space(mid, r.member?.uname ?? "用户") }
+                label: { author }.buttonStyle(.plain)
+            } else { author }
+            if isOwner { replyTag("UP", tint: .pink) }
+            Spacer(minLength: 4)
+          }
+          replyMeta(r).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
         // The decoration card as the official client lays it over the author row: its 288 × 48
         // strip from the row's top-right (the avatar's top), the name clear of the art on its
@@ -998,8 +1001,8 @@ struct Discussion: View {
             }
           }
           ReplyPictures(items: r.content.pictures ?? [])
-        }.padding(.top, 5)
-        replyActions(r).padding(.top, 3)
+        }.padding(.top, 6)
+        replyActions(r).padding(.top, 2)
         if root == nil, !r.previews.isEmpty || (r.rcount ?? 0) > 0 {
           previewBox(r).padding(.top, 4)
         }
@@ -1082,8 +1085,8 @@ struct Discussion: View {
         } label: {
           HStack(spacing: 2) {
             if r.repliedByOwner { Text("UP 主等人 ").foregroundStyle(.primary.opacity(0.85)) }
-            Text("共 \(total) 条回复").foregroundStyle(.tint)
-            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tint)
+            Text("共 \(total) 条回复").foregroundStyle(.secondary)
+            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
           }.font(.subheadline)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).padding(.vertical, 8).contentShape(Rectangle())
@@ -1095,46 +1098,62 @@ struct Discussion: View {
       in: RoundedRectangle(cornerRadius: 8, style: .continuous))
   }
   private func previewLine(_ child: Reply) -> some View {
-    let name = Text(child.member?.uname ?? "用户").foregroundStyle(.tint)
+    let annual = child.member?.vipStatus == 1 && child.member?.vipType == 2
+    let name = Text(child.member?.uname ?? "用户").foregroundStyle(annual ? Color.pink : Color.secondary)
     let up = child.mid != nil && child.mid == subjectOwner ? Text(" UP").font(.caption2.weight(.bold)).foregroundStyle(.pink) : Text("")
     let pictures = (child.content.pictures?.count ?? 0) > 0 ? Text(" [图片]").foregroundStyle(.secondary) : Text("")
     return (name + up + Text(": ") + Text(child.content.message).foregroundStyle(.primary.opacity(0.85)) + pictures)
       .font(.subheadline).lineSpacing(2).lineLimit(2).multilineTextAlignment(.leading)
   }
+  /// 赞、踩、分享、回复 in one row with the same line icons and wide hit areas (upstream 1.0.50,
+  /// 1.0.51, 1.0.76), then the card labels and thread links, then 更多 at the trailing edge.
   @ViewBuilder private func replyActions(_ r: Reply) -> some View {
-    HStack(spacing: 14) {
-      replyMeta(r).lineLimit(1).layoutPriority(-1)
-      if let active = accounts.state.active {
+    let active = accounts.state.active
+    HStack(spacing: 2) {
+      likeButton(r).frame(minWidth: 44, minHeight: 32, alignment: .leading).contentShape(Rectangle())
+      if let active {
+        let state = readAction(r, viewer: active)
+        let glyph = BiliIconShape(icon: state == 2 ? .dislikeFill : .dislike).frame(width: 17, height: 17)
+          .foregroundStyle(state == 2 ? Color.accentColor : Color.secondary)
+          .frame(width: 40, height: 32, alignment: .leading).contentShape(Rectangle())
+        if let state {
+          Button {
+            Task { await change(r, "hate", state == 2 ? "0" : "1", as: active) }
+          } label: { glyph }.buttonStyle(.plain).disabled(stagedAction.contains(r.id))
+            .accessibilityLabel(state == 2 ? "取消点踩" : "点踩")
+        } else {
+          // The list was read as someone else, so this viewer's state is unknown: ask, as 赞 does.
+          Menu {
+            Button("点踩", systemImage: "hand.thumbsdown") { Task { await change(r, "hate", "1", as: active) } }
+            Button("取消点踩", systemImage: "hand.thumbsdown.fill") { Task { await change(r, "hate", "0", as: active) } }
+          } label: { glyph }.disabled(stagedAction.contains(r.id)).accessibilityLabel("点踩")
+        }
+      }
+      Button { posterReply = r; route = .poster(r.id) } label: {
+        BiliIconShape(icon: .share).frame(width: 17, height: 17)
+          .frame(width: 40, height: 32, alignment: .leading).contentShape(Rectangle())
+      }.buttonStyle(.plain).accessibilityLabel("分享评论")
+      if let active {
         Button { begin(r, owner: active) } label: {
-          Text("回复").foregroundStyle(Color.primary.opacity(0.7))
-        }.buttonStyle(.plain).disabled(inputDisabled)
+          Image(systemName: "bubble.left").font(.system(size: 15))
+            .frame(width: 40, height: 32, alignment: .leading).contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(inputDisabled).accessibilityLabel("回复")
       }
       if !r.cardLabels.isEmpty {
         Text(r.cardLabels.joined(separator: "  ")).foregroundStyle(.tint).lineLimit(1)
+          .layoutPriority(-1)
       }
       if let p = r.parent, dialogue != nil, p != r.threadRoot {
         Button("跳转回复") { open(.thread(root: r.threadRoot, anchor: p)) }.buttonStyle(.plain)
+          .padding(.leading, 6)
       }
       if !simple, dialogue == nil, let d = r.dialogID, d != r.id, r.threadRoot != r.id {
         Button("查看对话") { open(.dialogue(root: r.threadRoot, id: d)) }.buttonStyle(.plain)
+          .padding(.leading, 6)
       }
       Spacer(minLength: 0)
-      likeButton(r)
-      if let active = accounts.state.active {
-        if let state = readAction(r, viewer: active) {
-          Button {
-            Task { await change(r, "hate", state == 2 ? "0" : "1", as: active) }
-          } label: {
-            Image(systemName: state == 2 ? "hand.thumbsdown.fill" : "hand.thumbsdown")
-              .font(.system(size: 16))
-              .foregroundStyle(state == 2 ? Color.accentColor : Color.secondary)
-          }.buttonStyle(.plain).accessibilityLabel(state == 2 ? "取消点踩" : "点踩")
-        }
+      if let active {
         Menu {
-          if readAction(r, viewer: active) == nil {
-            Button("点踩", systemImage: "hand.thumbsdown") { Task { await change(r, "hate", "1", as: active) } }
-            Button("取消点踩", systemImage: "hand.thumbsdown.fill") { Task { await change(r, "hate", "0", as: active) } }
-          }
           if let owner = subjectOwner, String(owner) == active, r.threadRoot == r.id,
             !r.otherPinned
           {
@@ -1144,7 +1163,6 @@ struct Discussion: View {
               }
             }
           }
-          Button("分享评论", systemImage: "square.and.arrow.up") { posterReply = r; route = .poster(r.id) }
           Button("举报评论", systemImage: "exclamationmark.bubble") { reported = r }
           if r.mid.map(String.init) == active {
             Button("检查公开可见性", systemImage: "eye") {
@@ -1160,7 +1178,7 @@ struct Discussion: View {
           }
         } label: {
           Image(systemName: "ellipsis").rotationEffect(.degrees(90))
-            .frame(width: 28, height: 30).contentShape(Rectangle())
+            .frame(width: 28, height: 32).contentShape(Rectangle())
         }.accessibilityLabel("更多操作")
       } else if let mid = r.mid {
         LocalMute(mid: mid) { revision += 1 }.labelStyle(.iconOnly)
