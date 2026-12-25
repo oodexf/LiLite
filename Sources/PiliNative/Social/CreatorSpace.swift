@@ -766,7 +766,7 @@ struct CreatorSpace: View {
       }
       Section {
         if let url = URL(string: "https://space.bilibili.com/" + String(mid)) {
-          ShareLink("分享主页", item: url)
+          ShareButton(payload: SharePayload(kind: .space, title: (header?.name ?? name) + " 的空间", url: url), title: "分享主页")
         }
         Button("复制空间链接", systemImage: "link") {
           UIPasteboard.general.string = "https://space.bilibili.com/" + String(mid)
@@ -980,7 +980,7 @@ private struct SpaceArchiveRow: View {
           }
         }
         if let url = URL(string: "https://www.bilibili.com/video/" + video.bvid) {
-          ShareLink(item: url) { Label("分享", systemImage: "square.and.arrow.up") }
+          ShareButton(payload: SharePayload(kind: .video, title: video.title, url: url), coverURL: video.cover, title: "分享")
         }
       } label: {
         Image(systemName: "ellipsis").rotationEffect(.degrees(90))

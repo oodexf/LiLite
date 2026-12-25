@@ -278,7 +278,7 @@ struct EpisodePlayer: View {
         }.padding()
         EpisodeListenButton(episode: episode, course: course, seasonTitle: seasonTitle, model: model)
         if let url=ArchiveSharePoint.episode(episode.id,course:course){
-          Menu("分享"){ArchiveShareButtons(normal:url){ArchiveSharePoint.episode(episode.id,course:course,time:model.engine.currentTime().seconds)}}
+          Menu("分享"){ArchiveShareButtons(normal:url,title:[seasonTitle,episode.label].compactMap{$0}.joined(separator:" "),cover:episode.cover.flatMap(httpsURL),kind:.season){ArchiveSharePoint.episode(episode.id,course:course,time:model.engine.currentTime().seconds)}}
         }
         if let seasonID,seasonID>0 {
           if course {NavigationLink("课程详情") {CourseDetail(id:seasonID)}}

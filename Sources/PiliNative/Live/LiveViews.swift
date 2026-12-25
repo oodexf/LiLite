@@ -323,7 +323,7 @@ struct LivePlayer: View {
           if enlarged { Button("直播聊天", systemImage: "text.bubble") { expandedChat = true } }
           if let url = URL(string: "https://live.bilibili.com/\(identity.room_id)") {
             Button("复制直播间链接", systemImage: "link") { UIPasteboard.general.url = url }
-            ShareLink("分享直播间", item: url)
+            ShareButton(payload: SharePayload(kind: .live, title: roomTitle, url: url), coverURL: header?.room_info?.cover.flatMap(httpsURL), title: "分享直播间")
             Link(destination: url) { Label("用浏览器打开", systemImage: "safari") }
           }
           IMShareButton(
