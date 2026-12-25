@@ -42,6 +42,18 @@ final class FeedModel {
     let index = retainedStart.flatMap { positions[$0] }
     if retainedIndex != index { retainedIndex = index }
   }
+  // Only visible recommendations need the fallback. Never hold up a page for it.
+  func resolveDimensions(_ video: Video) async {
+    guard video.dimension?.vertical == nil, ArchiveNumber.av(video.bvid) != nil else { return }
+    do {
+      try await Task.sleep(for: .milliseconds(350))
+      let pages = try await BiliAPI.shared.read("/x/player/pagelist", ["bvid": video.bvid],
+        as: [VideoDimensions.Page].self)
+      guard !Task.isCancelled, let index = positions[video.id], videos[index].cid == video.cid,
+        let size = VideoDimensions.find(in: pages, cid: video.cid), size.vertical != nil else { return }
+      videos[index].dimension = size
+    } catch { /* Missing dimensions leave the mobile hint intact. */ }
+  }
   func covers(after video: Video) -> ArraySlice<Video> {
     guard let index = positions[video.id] else { return [] }
     return videos[(index + 1)..<min(videos.count, index + 7)]
@@ -843,6 +855,7 @@ private struct VideoShelf: View, Equatable {
     cardLink(v)
     .buttonStyle(PressPrefetchStyle { if v.recommendLink == nil { ArchiveDetailPrefetch.shared.warm(v.bvid) } })
     .onAppear { prefetchCovers(after: v) }
+    .task(id: v.id) { if shelf == .recommended { await model.resolveDimensions(v) } }
     .overlay(alignment: .bottomTrailing) { moreMenu(v) }
     .archiveCover(v) { feedbackMenus(v) }
     .disabled(sending)

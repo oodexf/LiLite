@@ -6,9 +6,9 @@ struct MobileFeed: Decodable {
     let video: Video?
     enum K: String, CodingKey {
       case three_point_v2, uri, bvid, title, cover, card_goto, can_play, ad_info, param,
-        player_args, args, rcmd_reason, desc_button, cover_left_text_1, cover_left_text_2, stat
+        dimension, player_args, args, rcmd_reason, desc_button, cover_left_text_1, cover_left_text_2, stat
     }
-    struct Player: Decodable { let aid: ServiceID?, cid: ServiceID?, duration: Int? }
+    struct Player: Decodable { let dimension: VideoDimensions?; let aid: ServiceID?, cid: ServiceID?, duration: Int? }
     struct Args: Decodable { let up_id: ServiceID?, up_name: String?, tname: String? }
     struct Caption: Decodable { let text: String? }
     init(from decoder: Decoder) throws {
@@ -56,6 +56,8 @@ struct MobileFeed: Decodable {
       row.aid = aid ?? ArchiveNumber.av(id)
       row.is_followed = followed ? 1 : 0
       row.tname = args?.tname
+      row.dimension = (try? c.decode(VideoDimensions.self, forKey: .dimension)) ?? p?.dimension
+      row.verticalHint = reason == "竖屏" ? true : nil
       if !followed, reason != "竖屏" { row.recommendationReason = reason }
       row.recommendLink = dest == nil ? nil : uri
       row.recommendationOpensVideo = dest?.opensVideoDetail
