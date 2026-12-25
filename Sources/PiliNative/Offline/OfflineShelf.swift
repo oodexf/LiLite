@@ -93,7 +93,7 @@ struct OfflineShelfView: View {
         playing = nil
         updater = nil
       }
-      .piliSheet(isPresented: $listening) { OfflineListenSheet { listening = false } }
+      .piliSheet(isPresented: $listening) { ListenSheet { listening = false } }
       .piliSheet(item:$playing){v in
         let available=OfflineGroup.groups(downloads.list.filter{$0.phase == .saved && $0.matchesOwner(owner)}).flatMap(\.parts)
         if let i=available.firstIndex(where:{$0.token==v.token}){OfflineQueuePlayer(items:available,initial:i){_ in}}else{Text("该视频已不在可播放缓存中")}

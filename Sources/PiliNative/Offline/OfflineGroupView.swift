@@ -161,7 +161,7 @@ struct OfflineGroupView: View {
           }
         }
       }.piliSheet(item: $updater) { OfflineBatchPanel(request: $0) }
-      .piliSheet(isPresented: $listening) { OfflineListenSheet { listening = false } }
+      .piliSheet(isPresented: $listening) { ListenSheet { listening = false } }
       .piliSheet(item: $queue) { q in
         OfflineQueuePlayer(items: q.items, initial: q.start) { v in
           if PlaybackMemory.enabled { UserDefaults.standard.set(v.token, forKey: key) }
