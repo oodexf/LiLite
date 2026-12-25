@@ -255,9 +255,13 @@ private struct OwnedDynamicComposer: View {
                 .piliGlassButton(prominent: true).disabled(!canPost)
             }
           }
+          // In the navigation bar, not `.bottomBar`: a bottom toolbar appearing with the first
+          // character (and leaving when the text is cleared) changed the bottom safe area and
+          // made the text and keyboard jump (#13).
           if ready && snapshot.hasContent {
-            ToolbarItem(placement: .bottomBar) {
-              Button("丢弃草稿", role: .destructive) { confirmClear = true }
+            ToolbarItem(placement: .topBarLeading) {
+              Button("丢弃草稿", systemImage: "trash", role: .destructive) { confirmClear = true }
+                .disabled(busy || importing)
             }
           }
         }

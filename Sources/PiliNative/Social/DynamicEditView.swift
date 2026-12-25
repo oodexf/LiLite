@@ -102,9 +102,11 @@ struct DynamicEditView: View {
               Button("保存") { submit() }.piliGlassButton(prominent: true).disabled(!maySave)
             }
           }
+          // Navigation bar rather than `.bottomBar`, so the first edit doesn't shift the layout (#13).
           if differs, !conflict {
-            ToolbarItem(placement: .bottomBar) {
-              Button("放弃本次修改", role: .destructive) { confirm = true }
+            ToolbarItem(placement: .topBarLeading) {
+              Button("放弃本次修改", systemImage: "arrow.uturn.backward", role: .destructive) { confirm = true }
+                .disabled(busy || importing)
             }
           }
         }
