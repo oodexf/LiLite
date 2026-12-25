@@ -50,7 +50,7 @@ struct AccountRoutes: Codable, Equatable, Sendable {
     if let role = services[host + path] { return .role(role) }
     if host == "api.bilibili.com" {
       switch path {
-      case "/x/v2/reply/main": return .role(.heartbeat)
+      case "/x/v2/reply/main", "/x/v2/reply/wbi/main": return .role(.heartbeat)
       case "/x/web-interface/history/cursor", "/x/web-interface/history/search",
         "/x/v2/history/shadow", "/x/v2/history/shadow/set", "/x/v2/history/clear",
         "/x/v2/history/delete":

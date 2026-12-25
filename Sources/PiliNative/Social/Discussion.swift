@@ -16,6 +16,8 @@ struct Reply: Identifiable, Decodable {
   var dialogID: Int64?, initialTranslation: Content?
   var translateEnabled = false, showTranslation = false
   var previews: [Reply] = []
+  private var replies: [Reply]?
+  mutating func takePreviews() -> [Reply] { defer { replies = nil }; return replies ?? [] }
   var location = "", likedByOwner = false, repliedByOwner = false
   var nested: Bool { (rootID?.number ?? 0) != (parentID?.number ?? 0) }
   enum CodingKeys: String, CodingKey {
@@ -23,7 +25,7 @@ struct Reply: Identifiable, Decodable {
     case author = "mid"
     case rootID = "root"
     case parentID = "parent"
-    case member, content, like, action, rcount, ctime, reply_control
+    case member, content, like, action, rcount, ctime, reply_control, replies
   }
   let member: Member?
   let content: Content
@@ -172,20 +174,9 @@ extension BiliAPI {
     oid: Int64, type: Int, root: Int64?, sort: Int, cursor: String?, intro: String? = nil,
     expectedViewer: String? = nil
   ) async throws
-    -> Page<Reply>
+    -> (page: Page<Reply>, limited: Bool)
   {
-    struct Result: Decodable {
-      struct Cursor: Decodable {
-        struct Pagination: Decodable { let next_offset: String? }
-        let is_end: Bool?
-        let pagination_reply: Pagination?
-      }
-      struct Count: Decodable { let count: Int? }
-      struct Top: Decodable { let upper: Reply? }
-      let replies: [Reply]?, top_replies: [Reply]?, top: Top?, root: Reply?
-      let cursor: Cursor?
-      let page: Count?
-    }
+    typealias Result = GuestReplyPage<Reply>
     let filter = ReplyFilter(
       rules: .current(), blocked: RecommendationRules.current().blockedCreators,
       intro: root == nil ? intro : nil)
@@ -208,8 +199,7 @@ extension BiliAPI {
         "/x/v2/reply/reply",
         ["oid": "\(oid)", "type": "\(type)", "root": "\(root)", "pn": "\(n)", "ps": "20"],
         expectedAccount: expectedViewer, as: Result.self)
-      return .init(
-        items: visible(result), next: n * 20 < (result.page?.count ?? 0) ? "\(n+1)" : nil)
+      return (.init(items: visible(result), next: n * 20 < (result.page?.count ?? 0) ? "\(n+1)" : nil), false)
     }
     if try await AccountJar.shared.current(.role(.heartbeat)) != nil {
       let n = Int(cursor ?? "1") ?? 1
@@ -219,18 +209,32 @@ extension BiliAPI {
           "oid": "\(oid)", "type": "\(type)", "sort": sort == 3 ? "1" : "0", "pn": "\(n)",
           "ps": "20",
         ], expectedAccount: expectedViewer, as: Result.self)
-      return Page(items: visible(r), next: n * 20 < (r.page?.count ?? 0) ? "\(n+1)" : nil)
+      return (Page(items: visible(r), next: n * 20 < (r.page?.count ?? 0) ? "\(n+1)" : nil), false)
     }
     let pagination = String(
       decoding: try JSONEncoder().encode(["offset": cursor ?? ""]), as: UTF8.self)
-    let result = try await read(
-      "/x/v2/reply/main",
-      ["oid": "\(oid)", "type": "\(type)", "mode": "\(sort)", "pagination_str": pagination],
-      expectedAccount: expectedViewer, as: Result.self)
-    let next = result.cursor?.pagination_reply?.next_offset
-    return .init(
-      items: visible(result),
-      next: result.cursor?.is_end == true || next == cursor || next == "" ? nil : next)
+    let childFilter = ReplyFilter(rules: .current(), blocked: RecommendationRules.current().blockedCreators, intro: nil)
+    func guestRows(_ response: Result) -> [Reply] {
+      visible(response).map { value in
+        var row = value
+        row.previews = row.takePreviews().filter(childFilter.accepts)
+        return row
+      }
+    }
+    do {
+      let query = try await sign(["oid": String(oid), "type": String(type), "mode": String(sort),
+        "pagination_str": pagination])
+      let result = try await read("/x/v2/reply/wbi/main", query, expectedAccount: "", as: Result.self)
+      if !result.needsHotFallback || cursor != nil {
+        return (.init(items: guestRows(result), next: result.next(after: cursor)), false)
+      }
+    } catch {
+      try Task.checkCancellation()
+      guard cursor == nil else { throw error }
+    }
+    let hot = try await read("/x/v2/reply", ["oid": String(oid), "type": String(type),
+      "sort": "1", "pn": "1", "ps": "20"], expectedAccount: "", as: Result.self)
+    return (.init(items: guestRows(hot), next: nil), true)
   }
 }
 struct Discussion: View {
@@ -262,6 +266,10 @@ struct Discussion: View {
   @State private var voteCard: ReplyGateway.Ballot?
   @State private var foldCard: ReplyGateway.Fold?
   @State private var simple = false
+  @State private var limitedGuest = false
+  private var guestVideo: Bool {
+    type == 1 && accounts.state.active == nil && dialogue == nil && folded == nil
+  }
   @State private var foldTitle = ""
   private var sort: Int {
     chosenSort ?? ((root == nil ? defaultMainSort : defaultDetailSort) == 0 ? 2 : 3)
@@ -547,7 +555,8 @@ struct Discussion: View {
         sortControls
       }
       PageList(
-        empty: subject?.emptyBackgroundTextPlain.nonemptyReplyText ?? "暂无评论", focus: anchor,
+        empty: limitedGuest ? "登录后查看更多评论" : subject?.emptyBackgroundTextPlain.nonemptyReplyText ?? "暂无评论",
+        endText: limitedGuest ? "登录后查看更多评论" : "没有更多了", focus: anchor,
         embeddedComments: embeddedTitle != nil,
         heading: readingHeader, controls: embeddedControls
       ) { cursor in
@@ -1187,18 +1196,26 @@ struct Discussion: View {
     .font(.footnote).foregroundStyle(.secondary).frame(minHeight: 32)
   }
   @MainActor private func load(_ cursor: String?) async throws -> Page<Reply> {
-    if simple {
+    if simple || guestVideo {
       let viewer = accounts.state.owner(.role(.heartbeat))
-      let p = try await BiliAPI.shared.replies(
+      let ordering = sort
+      let (p, limited) = try await BiliAPI.shared.replies(
         oid: oid, type: type, root: root, sort: sort, cursor: cursor, intro: intro,
         expectedViewer: viewer ?? "")
       try Task.checkCancellation()
-      guard simple, accounts.state.owner(.role(.heartbeat)) == viewer else {
+      guard simple || guestVideo, sort == ordering, accounts.state.owner(.role(.heartbeat)) == viewer else {
         throw CancellationError()
       }
+      limitedGuest = limited
+      subject = nil; foldCard = nil; voteCard = nil
       loadedForWriting = true
-      return .init(items: p.items.filter { !hidden.contains($0.id) }, next: p.next)
+      return .init(items: p.items.filter { !hidden.contains($0.id) }.map { row in
+        var value = row
+        value.previews.removeAll { hidden.contains($0.id) }
+        return value
+      }, next: p.next)
     }
+    limitedGuest = false
     let uid = accounts.state.active
     let ordering = sort
     let p = try await BiliAPI.shared.commentService(for: uid).list(
