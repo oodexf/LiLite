@@ -91,6 +91,7 @@ else
 fi
 
 # --- Firebase static frameworks (device + simulator slices) and resources -> FirebaseSDK/.
+export PILI_BUNDLE_ID="${PILI_BUNDLE_ID:-com.oodexf.LiLite}"
 firebase=$(/usr/bin/python3 "$root/Tools/firebase_sdk.py" "$root")
 if [[ $mode == --prepare ]]; then
   echo "Prepared. Open LiLite.xcodeproj in Xcode, or run ./build.sh --sim."
@@ -98,7 +99,7 @@ if [[ $mode == --prepare ]]; then
 fi
 
 derived="$root/build/DerivedData"
-xcode=(xcodebuild -project "$root/LiLite.xcodeproj" -scheme LiLite -derivedDataPath "$derived"
+xcode=(xcodebuild -project "$root/LiLite.xcodeproj" -scheme LiLite PRODUCT_BUNDLE_IDENTIFIER="$PILI_BUNDLE_ID" -derivedDataPath "$derived"
   -skipPackagePluginValidation -skipMacroValidation)
 
 # --- Simulator: Debug build, install into the simulator and launch.
@@ -141,10 +142,7 @@ fi
 settings=(INFOPLIST_FILE="$staging/Resources/Info.plist" CODE_SIGN_ENTITLEMENTS="$staging/Resources/PiliPlus.entitlements")
 if [[ $signed == 1 ]]; then
   team=${PILI_TEAM:?Set PILI_TEAM to your Apple team ID and sign in to Xcode (Settings > Accounts)}
-  # Personal-team builds keep the identifier of the app already installed on the phone.
-  bundle=${PILI_BUNDLE_ID:-com.liuliuya.PiliNative}
-  if [[ $mode == --sign-dev && -z ${PILI_BUNDLE_ID:-} ]]; then bundle="XTL-$team.com.liuliuya.PiliNative"; fi
-  settings+=(DEVELOPMENT_TEAM="$team" PRODUCT_BUNDLE_IDENTIFIER="$bundle" CODE_SIGN_STYLE=Automatic)
+  settings+=(DEVELOPMENT_TEAM="$team" CODE_SIGN_STYLE=Automatic)
   xcode+=(-allowProvisioningUpdates)
 else
   settings+=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=)
@@ -167,7 +165,8 @@ package="$root/build/package"
 rm -rf "$package"; mkdir -p "$package/Payload"
 ditto "$app" "$package/Payload/PiliNative.app"
 (cd "$package" && zip -qry PiliNative.ipa Payload)
-inspect=(/usr/bin/python3 "$root/Tools/inspect_ipa.py" --firebase-plist "$firebase/GoogleService-Info.plist" --discovery "$discovery")
+inspect=(/usr/bin/python3 "$root/Tools/inspect_ipa.py" --discovery "$discovery")
+if [[ -f "$firebase/GoogleService-Info.plist" ]]; then inspect+=(--firebase-plist "$firebase/GoogleService-Info.plist"); fi
 if [[ $signed == 1 ]]; then inspect+=(--signed); fi
 "${inspect[@]}" "$package/PiliNative.ipa"
 cp "$package/PiliNative.ipa" "$root/dist/$outfile"

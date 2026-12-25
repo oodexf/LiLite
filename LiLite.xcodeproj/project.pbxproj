@@ -17,7 +17,6 @@
 		1A1000000000000000000F02 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		1A1000000000000000000F03 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		1A1000000000000000000F04 /* PiliPlus.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PiliPlus.entitlements; sourceTree = "<group>"; };
-		1A1000000000000000000F05 /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 		1A1000000000000000000F06 /* Package.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Package.swift; sourceTree = "<group>"; };
 		1A1000000000000000000F07 /* build.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = build.sh; sourceTree = "<group>"; };
 		1A1000000000000000000F10 /* PiliNative.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PiliNative.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -60,7 +59,6 @@
 			children = (
 				1A1000000000000000000F03 /* Info.plist */,
 				1A1000000000000000000F04 /* PiliPlus.entitlements */,
-				1A1000000000000000000F05 /* GoogleService-Info.plist */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -164,7 +162,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
-			shellScript = "set -euo pipefail\n# Tools/firebase_sdk.py stages FirebaseSDK/ (run ./build.sh --prepare once).\nsdk=\"$SRCROOT/FirebaseSDK\"\nif [[ ! -f \"$sdk/GoogleService-Info.plist\" ]]; then\n  echo \"error: FirebaseSDK is not staged; run ./build.sh --prepare\" >&2\n  exit 1\nfi\ndst=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nfor bundle in \"$sdk/$PLATFORM_NAME\"/*.framework/*.bundle; do\n  rsync -a --delete \"$bundle\" \"$dst/\"\ndone\ncp \"$sdk/Firebase-NOTICES.txt\" \"$sdk/GoogleService-Info.plist\" \"$dst/\"\n";
+			shellScript = "set -euo pipefail\n# Tools/firebase_sdk.py stages FirebaseSDK/ (run ./build.sh --prepare once).\nsdk=\"$SRCROOT/FirebaseSDK\"\ndst=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nif [[ ! -f \"$sdk/GoogleService-Info.plist\" ]]; then\n  rm -f \"$dst/GoogleService-Info.plist\"\n  exit 0\nfi\nif [[ $(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' \"$sdk/GoogleService-Info.plist\") != \"$PRODUCT_BUNDLE_IDENTIFIER\" ]]; then\n  echo \"error: Firebase Bundle ID mismatch\" >&2\n  exit 1\nfi\nfor bundle in \"$sdk/$PLATFORM_NAME\"/*.framework/*.bundle; do\n  rsync -a --delete \"$bundle\" \"$dst/\"\ndone\ncp \"$sdk/Firebase-NOTICES.txt\" \"$sdk/GoogleService-Info.plist\" \"$dst/\"\n";
 		};
 		1A1000000000000000000905 /* Stamp build info */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -254,7 +252,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Resources/Info.plist;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = com.liuliuya.PiliNative;
+				PRODUCT_BUNDLE_IDENTIFIER = com.oodexf.LiLite;
 				PRODUCT_MODULE_NAME = LiLiteApp;
 				PRODUCT_NAME = PiliNative;
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
@@ -276,7 +274,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Resources/Info.plist;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = com.liuliuya.PiliNative;
+				PRODUCT_BUNDLE_IDENTIFIER = com.oodexf.LiLite;
 				PRODUCT_MODULE_NAME = LiLiteApp;
 				PRODUCT_NAME = PiliNative;
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;

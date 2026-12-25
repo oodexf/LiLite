@@ -107,14 +107,19 @@ def stage(root):
         data = sdk.read("Firebase/NOTICES")
         if not notices.exists() or notices.read_bytes() != data:
             notices.write_bytes(data)
-    config = Path(os.environ.get("LILITE_FIREBASE_PLIST", root / "Resources/GoogleService-Info.plist"))
+    staged = dest / "GoogleService-Info.plist"
+    source = os.environ.get("LILITE_FIREBASE_PLIST")
+    if not source:
+        staged.unlink(missing_ok=True)
+        print(dest)
+        return
+    config = Path(source)
     with config.open("rb") as stream:
         values = plistlib.load(stream)
-    if values.get("BUNDLE_ID") != "com.liuliuya.PiliNative" or not all(
+    if values.get("BUNDLE_ID") != os.environ.get("PILI_BUNDLE_ID", "com.oodexf.LiLite") or not all(
         values.get(key) for key in ("GOOGLE_APP_ID", "PROJECT_ID", "GCM_SENDER_ID", "API_KEY")
     ):
-        raise ValueError("Expected the Firebase Apple configuration for com.liuliuya.PiliNative")
-    staged = dest / "GoogleService-Info.plist"
+        raise ValueError("Expected the Firebase Apple configuration for the selected Bundle ID")
     if not staged.exists() or staged.read_bytes() != config.read_bytes():
         shutil.copyfile(config, staged)
     print(dest)
