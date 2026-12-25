@@ -1,33 +1,5 @@
 import SwiftUI
 
-struct UpstreamRelease: Codable, Identifiable {
-  let tag_name: String, created_at: Date, body: String?, draft: Bool?, prerelease: Bool?
-  var id: String { tag_name }
-  /// This app's own repository (轻哩 LiLite): source, releases and issue reports.
-  static let lilite = URL(string: "https://github.com/oodexf/LiLite")!
-  static let project = lilite
-  /// The installed version; a release tagged above it is offered as an update.
-  static let pinned = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
-  static let pinnedDate = Date(timeIntervalSince1970: 1793691286)
-  var page: URL { Self.project.appendingPathComponent("releases/tag").appendingPathComponent(tag_name) }
-  var newer: Bool {
-    guard tag_name != Self.pinned else { return false }
-    func parts(_ s: String) -> [Int]? {
-      let number = s.hasPrefix("v") ? String(s.dropFirst()) : s
-      let fields = number.components(separatedBy: ".")
-      guard fields.count <= 6, fields.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy { (48...57).contains($0) } && Int($0) != nil }) else { return nil }
-      return fields.compactMap(Int.init)
-    }
-    if let l = parts(tag_name), let r = parts(Self.pinned) {
-      for index in 0..<max(l.count, r.count) {
-        let a = l.indices.contains(index) ? l[index] : 0, b = r.indices.contains(index) ? r[index] : 0
-        if a != b { return a > b }
-      }
-      return false
-    }
-    return created_at > Self.pinnedDate
-  }
-}
 @MainActor final class ReleaseUpdates: ObservableObject {
   static let shared = ReleaseUpdates()
   static let enabledKey = "updates.automatic"
@@ -44,7 +16,7 @@ struct UpstreamRelease: Codable, Identifiable {
         guard let data = UserDefaults.standard.data(forKey: key), data.count <= 512_000 else { return nil as UpstreamRelease? }
         return try? JSONDecoder().decode(UpstreamRelease.self, from: data)
       }.value
-      if latest == nil { latest = saved }
+      if latest == nil, saved?.eligible == true { latest = saved }
     }
   }
   func check(automatic: Bool) async {
@@ -64,7 +36,7 @@ struct UpstreamRelease: Codable, Identifiable {
   }
   // AsyncBytes iteration can resume thousands of times; none of it belongs on MainActor.
   nonisolated private static func fetchRelease(cache: String) async throws -> UpstreamRelease {
-      let endpoint = URL(string: "https://api.github.com/repos/oodexf/LiLite/releases?per_page=1")!
+      let endpoint = URL(string: "https://api.github.com/repos/oodexf/LiLite/releases?per_page=10")!
       var req = URLRequest(url: endpoint, timeoutInterval: 15)
       req.setValue("LiLite", forHTTPHeaderField: "User-Agent")
       req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -80,10 +52,9 @@ struct UpstreamRelease: Codable, Identifiable {
         guard bytes.count < 512_000 else { throw ServiceError("更新信息过长") }
         bytes.append(byte)
       }
-      let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
-      guard let found = try decoder.decode([UpstreamRelease].self, from: bytes).first,
-        found.draft != true, !found.tag_name.isEmpty, found.tag_name.utf8.count <= 100,
-        !found.tag_name.contains("/"), !found.tag_name.contains("..") else { throw ServiceError("暂时还没有发布版本") }
+      guard let found = try UpstreamRelease.firstStable(in: bytes) else {
+        throw ServiceError("暂时还没有发布版本")
+      }
       try Task.checkCancellation()
       UserDefaults.standard.set(try JSONEncoder().encode(found), forKey: cache)
       return found
