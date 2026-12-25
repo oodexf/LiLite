@@ -86,6 +86,8 @@ struct DetailView: View {
   @State private var intro = IntroExpansion()
   private var introExpanded: Bool { intro.open }
   @State private var composeBullet = false
+  @State private var askAI = false
+  @AppStorage("detail.summary") private var allowSummary = false
   @State private var bulletSettings = false
   @State private var bulletAt = 0.0
   @State private var bulletDraft = ""
@@ -409,6 +411,15 @@ struct DetailView: View {
       // Hung behind the head of the intro: a row of their own took a gap of the stack's spacing.
       .background { Color.clear
         .piliSheet(isPresented: $playbackOptions) { ArchivePlaybackOptions(model: model, actions: moreActions) }
+        .piliSheet(isPresented: $askAI) {
+          if let currentCID = cid {
+            PiliNavigationStack {
+              VideoSummaryView(video: video, cid: currentCID, jump: { model.seek($0) })
+                .toolbar { Button("关闭") { askAI = false } }
+            }
+            .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+          }
+        }
         .piliSheet(isPresented: $bulletSettings) {
           PiliNavigationStack {
             DanmakuStylePanel().toolbar { Button("完成") { bulletSettings = false } }
@@ -520,25 +531,21 @@ struct DetailView: View {
     a.reload = { retryPlayback += 1 }
     return a
   }
-  /// Tab bar accessory, as in the original client: one grey pill — "点我发弹幕", then the
-  /// bullet switch in a light cap at its end.
+  /// How much of the pill's text fits: 问 AI turns into its glyph first, then 点我发弹幕 shortens.
+  private enum AccessoryFit: CaseIterable { case full, aiGlyph, shortCompose, glyphs }
+  /// Tab bar accessory, as in the original client: one grey pill — "点我发弹幕", 问 AI (2.0.1,
+  /// with 显示视频总结 on), then the bullet switch in a light cap at its end.
   private var bulletAccessory: some View {
     HStack(spacing: 0) {
-      Button {
-        guard accounts.state.active != nil, cid != nil else { return }
-        bulletAt = model.seconds
-        withAnimation(.snappy(duration: 0.25)) { composeBullet = true }
-      } label: {
-        // Shortened rather than cut off when a narrow column leaves it little room.
-        ViewThatFits(in: .horizontal) {
-          Text("点我发弹幕").fixedSize()
-          Text("发弹幕").fixedSize()
-          Image(systemName: "pencil.line").accessibilityLabel("发弹幕")
+      // Shortened rather than cut off when a narrow column leaves it little room.
+      ViewThatFits(in: .horizontal) {
+        ForEach(AccessoryFit.allCases, id: \.self) { fit in
+          HStack(spacing: 0) {
+            composeButton(fit)
+            if allowSummary, cid != nil { askAIButton(titled: fit == .full) }
+          }
         }
-        .font(.system(size: 13)).foregroundStyle(.secondary)
-          .padding(.leading, 14).padding(.trailing, 10).frame(height: 30)
-          .contentShape(Rectangle())
-      }.buttonStyle(.plain).disabled(accounts.state.active == nil || cid == nil)
+      }
       Button {
         TouchFeedback.light()
         showBullets.toggle()
@@ -550,6 +557,44 @@ struct DetailView: View {
       }.buttonStyle(.plain).accessibilityLabel(showBullets ? "关闭弹幕" : "开启弹幕")
     }
     .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+  }
+  private func composeButton(_ fit: AccessoryFit) -> some View {
+    Button {
+      guard accounts.state.active != nil, cid != nil else { return }
+      bulletAt = model.seconds
+      withAnimation(.snappy(duration: 0.25)) { composeBullet = true }
+    } label: {
+      Group {
+        switch fit {
+        case .full, .aiGlyph: Text("点我发弹幕").fixedSize()
+        case .shortCompose: Text("发弹幕").fixedSize()
+        case .glyphs: Image(systemName: "pencil.line").accessibilityLabel("发弹幕")
+        }
+      }
+      .font(.system(size: 13)).foregroundStyle(.secondary)
+      .padding(.leading, 14).padding(.trailing, 10).frame(height: 30)
+      .contentShape(Rectangle())
+    }.buttonStyle(.plain).disabled(accounts.state.active == nil || cid == nil)
+  }
+  /// 问 AI opens B 站's own 视频总结 for now; there is no third-party model behind it (#3).
+  private func askAIButton(titled: Bool) -> some View {
+    // VideoSummaryView reads with the heartbeat account; a guest only gets 账号未登录.
+    let enabled = accounts.state.owner(.role(.heartbeat)) != nil
+    return Button {
+      TouchFeedback.light()
+      askAI = true
+    } label: {
+      Group {
+        if titled {
+          Label("问 AI", systemImage: "sparkles").labelStyle(.titleAndIcon).fixedSize()
+        } else {
+          Image(systemName: "sparkles")
+        }
+      }
+      .font(.system(size: 13)).foregroundStyle(enabled ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+      .padding(.leading, 2).padding(.trailing, 10).frame(height: 30)
+      .contentShape(Rectangle())
+    }.buttonStyle(.plain).disabled(!enabled).accessibilityLabel("问 AI")
   }
   var body: some View {
     let source = following ?? initial
