@@ -102,6 +102,9 @@ struct ListenView: View {
         }.navigationTitle("播放信息").toolbar { Button("完成") { showInfo = false } }
       }
     }
+    // The mini bar steps aside while any 听视频 page is up.
+    .onAppear { ListenPresence.shared.appear() }
+    .onDisappear { ListenPresence.shared.disappear() }
   }
   private var sequence: AudioSequence { AudioSequence(rawValue: mode) ?? .list }
   private func symbol(_ m: AudioSequence) -> String {

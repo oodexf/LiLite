@@ -231,11 +231,15 @@ struct MainNavShell: View {
     }
   }
   @State private var shortcut: Shortcut?
+  /// 听视频 opened from the mini bar.
+  @State private var listening = false
+  private let miniBarAccessory = ListenMiniBarPlacement.accessory
   /// Content tabs in the user's order; search always uses the system search tab role.
   private var contentTabs: [MainTab] { layout.tabs.filter { $0 != .search } }
   var body: some View {
     let collapseSearch = layout.collapseTop && !voiceOver
     tabs(collapseSearch: collapseSearch)
+    .modifier(ListenMiniBarSlot(accessory: miniBarAccessory) { listening = true })
     .piliTabBarMinimize(onScrollDown: layout.collapseBottom && !voiceOver)
     .environment(\.navChrome, chrome)
     .environment(\.usesSystemSearchTab, layout.tabs.contains(.search))
@@ -264,6 +268,9 @@ struct MainNavShell: View {
         Button("返回首个栏目") { select(first) }.keyboardShortcut(.escape, modifiers: [])
           .frame(width: 0, height: 0).clipped().accessibilityHidden(true)
       }
+    }
+    .piliSheet(isPresented: $listening) {
+      ListenSheet { listening = false }.environment(\.navChrome, nil).environment(\.owningTab, nil)
     }
     .piliSheet(item: $shortcut) { shortcut in
       Group {
@@ -314,6 +321,7 @@ struct MainNavShell: View {
     // Each column's page only re-renders for its own state and environment: its `@AppStorage`
     // fields never compare equal, so every switch of tab rebuilt every column's page.
     StableContent(key: tab) { tab.screen }.equatable()
+      .modifier(ListenMiniBarColumn(floating: !miniBarAccessory) { listening = true })
       .environment(\.incomingTabLink, links.binding(tab, value: incoming[tab]) { incoming[tab] = $0 })
       .environment(\.activeCatalogPage, active == tab)
       .environment(\.preparedCatalogPage, active == tab)
@@ -333,5 +341,23 @@ struct MainNavShell: View {
       return
     }
     active = t
+  }
+}
+/// The 听视频 mini bar in the tab bar's accessory slot (iPhone, iOS 26.1+).
+private struct ListenMiniBarSlot: ViewModifier {
+  let accessory: Bool, open: () -> Void
+  @ViewBuilder func body(content: Content) -> some View {
+    if #available(iOS 26.1, *), accessory {
+      content.modifier(ListenMiniBarAccessory(open: open))
+    } else {
+      content
+    }
+  }
+}
+/// The floating 听视频 mini bar at the bottom of each column (iPad, and iPhone before iOS 26.1).
+private struct ListenMiniBarColumn: ViewModifier {
+  let floating: Bool, open: () -> Void
+  @ViewBuilder func body(content: Content) -> some View {
+    if floating { content.modifier(ListenMiniBarFloating(open: open)) } else { content }
   }
 }

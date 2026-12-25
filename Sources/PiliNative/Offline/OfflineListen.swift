@@ -24,15 +24,3 @@ extension ListenTrack {
     queue.start(track, within: track.id, local: true)
   }
 }
-
-/// 听视频 over the offline list, closed with 关闭 like the video page's.
-struct OfflineListenSheet: View {
-  let close: () -> Void
-  var body: some View {
-    PiliNavigationStack {
-      ListenView().toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button("关闭", action: close) }
-      }
-    }
-  }
-}
