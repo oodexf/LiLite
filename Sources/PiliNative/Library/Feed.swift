@@ -44,13 +44,15 @@ final class FeedModel {
   }
   // Only visible recommendations need the fallback. Never hold up a page for it.
   func resolveDimensions(_ video: Video) async {
-    guard video.dimension?.vertical == nil, ArchiveNumber.av(video.bvid) != nil else { return }
+    guard video.isVertical == nil, ArchiveNumber.av(video.bvid) != nil else { return }
     do {
       try await Task.sleep(for: .milliseconds(350))
-      let pages = try await BiliAPI.shared.read("/x/player/pagelist", ["bvid": video.bvid],
-        as: [VideoDimensions.Page].self)
+      let size = await FeedDimensions.shared.lookup(bvid: video.bvid, cid: video.cid) {
+        try await BiliAPI.shared.read("/x/player/pagelist", ["bvid": video.bvid],
+          as: [VideoDimensions.Page].self)
+      }
       guard !Task.isCancelled, let index = positions[video.id], videos[index].cid == video.cid,
-        let size = VideoDimensions.find(in: pages, cid: video.cid), size.vertical != nil else { return }
+        videos[index].isVertical == nil, let size else { return }
       videos[index].dimension = size
     } catch { /* Missing dimensions leave the mobile hint intact. */ }
   }
