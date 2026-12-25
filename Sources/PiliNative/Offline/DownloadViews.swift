@@ -11,12 +11,17 @@ struct DownloadRow: View {
       OfflineCoverCell(row: v, size: CGSize(width: 140, height: 79))
         .overlay {
           if playable {
-            Image(systemName: "play.fill").font(.footnote).foregroundStyle(.white)
+            Image(systemName: v.isAudioOnly ? "headphones" : "play.fill").font(.footnote).foregroundStyle(.white)
               .frame(width: 30, height: 30).background(.black.opacity(0.35), in: Circle())
           }
         }
       VStack(alignment: .leading, spacing: 4) {
         Text(v.title).font(.subheadline.weight(.medium)).lineLimit(2)
+        if v.isAudioOnly {
+          Label("音频", systemImage: "waveform").font(.caption2.weight(.semibold)).foregroundStyle(.tint)
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+        }
         if !v.part.isEmpty && v.part != v.title {
           Text(v.part).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
@@ -27,8 +32,8 @@ struct DownloadRow: View {
       .frame(maxWidth: .infinity, minHeight: 79, alignment: .topLeading)
       if v.cacheOwner != nil && v.phase == .saved {
         Menu {
-          Button("离线播放", systemImage: "play") { play(v) }
-          ForEach([OfflineAttachment.comments, .captions, .segments, .art, .all]) { m in
+          Button(v.isAudioOnly ? "听视频" : "离线播放", systemImage: v.isAudioOnly ? "headphones" : "play") { play(v) }
+          ForEach(v.isAudioOnly ? [OfflineAttachment.captions, .art, .all] : [.comments, .captions, .segments, .art, .all]) { m in
             Button(m.rawValue, systemImage: m.menuSymbol) { Task { await downloads.refreshExtras(v, mode: m) } }
           }
           NavigationLink { DeferredPage { OfflineMarkerList(v: v) } } label: { Label("查看缓存片段", systemImage: "forward.end") }
@@ -420,6 +425,8 @@ struct CacheSelection: View {
   @State private var reload = 0
   @State private var collection: ArchiveCacheDetails.Collection?
   @State private var singleFile = false
+  /// 2.0.1: cache only the audio track, for 听视频. Needs a separate DASH audio track.
+  @State private var audioOnly = false
   @State private var quality = 0
   @State private var extras = true
   @State private var available: [Int] = []
@@ -437,7 +444,7 @@ struct CacheSelection: View {
     return [Row(cid: cid, title: video.title, duration: video.duration)]
   }
   private func cached(_ id: Int64) -> Bool {
-    downloads.list.contains { $0.bvid == video.bvid && $0.cid == id }
+    downloads.list.contains { $0.bvid == video.bvid && $0.cid == id && $0.isAudioOnly == audioOnly }
   }
   /// The original's download panel: 画质/音质 menus on top, one row per part (tap to cache it
   /// right away), and 缓存全部 | 查看缓存 along the bottom.
@@ -460,12 +467,12 @@ struct CacheSelection: View {
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
         Menu {
-          Toggle("同时缓存字幕和弹幕", isOn: $extras)
+          Toggle(audioOnly ? "同时缓存字幕和封面" : "同时缓存字幕和弹幕", isOn: $extras)
           if let collection, let owner {
             NavigationLink {
               OfflineCollectionSelection(
-                collection: collection, quality: quality == 0 ? nil : quality,
-                audio: audio == 0 ? nil : audio, owner: owner, extras: extras)
+                collection: collection, quality: audioOnly || quality == 0 ? nil : quality,
+                audio: audio == 0 ? nil : audio, owner: owner, extras: extras, audioOnly: audioOnly)
             } label: { Label("缓存合集中的视频", systemImage: "square.stack") }
           }
         } label: { Image(systemName: "ellipsis") }.accessibilityLabel("缓存选项")
@@ -476,7 +483,7 @@ struct CacheSelection: View {
     }
     .interactiveDismissDisabled(busy)
       .task(id: (accounts.state.owner(.role(.video)) ?? "") + ":" + String(reload)) {
-        selected = [cid]; owner = nil; collection = nil; singleFile = false; audio = 0; quality = 0;
+        selected = [cid]; owner = nil; collection = nil; singleFile = false; audio = 0; quality = 0; audioOnly = false
         available = []; audioChoices = []; issue = nil
         do {
           let uid = try await AccountJar.shared.current(.role(.video))?.id ?? ""
@@ -490,14 +497,22 @@ struct CacheSelection: View {
   }
   private var header: some View {
     VStack(alignment: .leading, spacing: 6) {
+      if !audioChoices.isEmpty && !singleFile {
+        Picker("缓存内容", selection: $audioOnly) {
+          Text("视频").tag(false)
+          Text("仅音频").tag(true)
+        }.pickerStyle(.segmented).padding(.bottom, 4)
+      }
       HStack(spacing: 12) {
-        Text("画质").foregroundStyle(.secondary)
-        Menu {
-          Picker("画质", selection: $quality) {
-            Text(OfflineQuality.video(available).map { "默认 · " + StreamQuality.name($0) } ?? "默认").tag(0)
-            ForEach(available, id: \.self) { Text(StreamQuality.name($0)).tag($0) }
-          }
-        } label: { menuLabel(quality == 0 ? "默认" : StreamQuality.name(quality)) }
+        if !audioOnly {
+          Text("画质").foregroundStyle(.secondary)
+          Menu {
+            Picker("画质", selection: $quality) {
+              Text(OfflineQuality.video(available).map { "默认 · " + StreamQuality.name($0) } ?? "默认").tag(0)
+              ForEach(available, id: \.self) { Text(StreamQuality.name($0)).tag($0) }
+            }
+          } label: { menuLabel(quality == 0 ? "默认" : StreamQuality.name(quality)) }
+        }
         if !audioChoices.isEmpty {
           Text("音质").foregroundStyle(.secondary)
           Menu {
@@ -592,14 +607,14 @@ struct CacheSelection: View {
     issue = nil
     Task {
       defer { busy = false }
-      let q = quality == 0 ? nil : quality
+      let q = audioOnly || quality == 0 ? nil : quality
       for id in ids {
         guard !Task.isCancelled, owner == (accounts.state.owner(.role(.video)) ?? "") else {
           issue = "视频账号已切换"; return
         }
         if let err = await Downloads.shared.add(
           video, cid: id, quality: q, audioQuality: audio == 0 ? nil : audio, owner: owner,
-          extras: extras, singleFile: singleFile)
+          extras: extras, singleFile: singleFile, audioOnly: audioOnly)
         {
           issue = err
         }

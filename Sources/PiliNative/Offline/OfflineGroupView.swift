@@ -11,6 +11,7 @@ struct OfflineGroupView: View {
   @State private var checked = Set<String>()
   @State private var removing: [OfflineVideo] = []
   @State private var queue: Queue?
+  @State private var listening = false
   @State private var busy = false
   @State private var query = ""
   private struct Queue: Identifiable { let id = UUID(), items: [OfflineVideo], start: Int }
@@ -44,7 +45,14 @@ struct OfflineGroupView: View {
       $0.phase == .saved && $0.matchesOwner(accounts.state.owner(.role(.video)) ?? "")
     }
     guard !r.isEmpty else { return }
-    queue = .init(items: r, start: r.firstIndex(where: { $0.token == v?.token }) ?? 0)
+    if let first = v ?? r.first, first.isAudioOnly {
+      OfflineListen.start(first, in: r)
+      listening = true
+      return
+    }
+    let videos = r.filter { !$0.isAudioOnly }
+    guard !videos.isEmpty else { return }
+    queue = .init(items: videos, start: videos.firstIndex(where: { $0.token == v?.token }) ?? 0)
   }
   private var scope: String {
     (accounts.state.active ?? "") + ":" + (accounts.state.owner(.role(.video)) ?? "")
@@ -152,7 +160,9 @@ struct OfflineGroupView: View {
             checked.subtract(snapshots.map(\.token))
           }
         }
-      }.piliSheet(item: $updater) { OfflineBatchPanel(request: $0) }.piliSheet(item: $queue) { q in
+      }.piliSheet(item: $updater) { OfflineBatchPanel(request: $0) }
+      .piliSheet(isPresented: $listening) { OfflineListenSheet { listening = false } }
+      .piliSheet(item: $queue) { q in
         OfflineQueuePlayer(items: q.items, initial: q.start) { v in
           if PlaybackMemory.enabled { UserDefaults.standard.set(v.token, forKey: key) }
         }

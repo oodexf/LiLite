@@ -10,6 +10,7 @@ struct OfflineShelfView: View {
   @State private var checked = Set<String>()
   @State private var deleting = [OfflineVideo]()
   @State private var playing: OfflineVideo?
+  @State private var listening = false
   @State private var updater: OfflineBatchRequest?
   private var owner: String { accounts.state.owner(.role(.video)) ?? "" }
   var body: some View {
@@ -92,6 +93,7 @@ struct OfflineShelfView: View {
         playing = nil
         updater = nil
       }
+      .piliSheet(isPresented: $listening) { OfflineListenSheet { listening = false } }
       .piliSheet(item:$playing){v in
         let available=OfflineGroup.groups(downloads.list.filter{$0.phase == .saved && $0.matchesOwner(owner)}).flatMap(\.parts)
         if let i=available.firstIndex(where:{$0.token==v.token}){OfflineQueuePlayer(items:available,initial:i){_ in}}else{Text("该视频已不在可播放缓存中")}
@@ -111,7 +113,9 @@ struct OfflineShelfView: View {
       }
   }
   @ViewBuilder private func row(_ v: OfflineVideo) -> some View {
-    DownloadRow(v: v, play: { playing = $0 }).swipeActions {
+    DownloadRow(v: v, play: { row in
+      if row.isAudioOnly { OfflineListen.start(row, in: [row]); listening = true } else { playing = row }
+    }).swipeActions {
       Button("移除", role: .destructive) { deleting = [v] }
     }
   }

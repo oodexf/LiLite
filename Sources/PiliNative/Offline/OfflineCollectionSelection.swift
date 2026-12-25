@@ -4,6 +4,7 @@ struct OfflineCollectionSelection: View {
   typealias Entry = ArchiveCacheDetails.Collection.Entry
   let collection: ArchiveCacheDetails.Collection, quality: Int?, audio: Int?, owner: String,
     extras: Bool
+  var audioOnly = false
   @EnvironmentObject private var accounts: AccountContext
   @State private var whole = Set<String>()
   @State private var picked = [String: Set<Int64>]()
@@ -60,7 +61,7 @@ struct OfflineCollectionSelection: View {
       .piliGlass(in: Capsule())
       .padding(.horizontal, 16).padding(.bottom, 4)
     }
-    .navigationTitle(collection.title ?? "合集缓存").navigationBarTitleDisplayMode(.inline)
+    .navigationTitle((collection.title ?? "合集缓存") + (audioOnly ? " · 仅音频" : "")).navigationBarTitleDisplayMode(.inline)
     .disabled(busy || !sameOwner)
       .confirmationDialog("缓存所选稿件和分 P？", isPresented: $confirm, titleVisibility: .visible) {
         Button("加入缓存队列") { Task { await submit() } }
@@ -165,7 +166,7 @@ struct OfflineCollectionSelection: View {
             let menu = try await BiliAPI.shared.offlineArchiveMenu(bv, cid: p.cid, owner: owner)
             let err = await Downloads.shared.add(
               video, cid: p.cid, quality: quality, audioQuality: audio, owner: owner,
-              extras: extras, singleFile: menu.singleFile,
+              extras: extras, singleFile: menu.singleFile, audioOnly: audioOnly,
               collection: (collection.id, collection.title ?? "合集", i * 100_000 + j))
             if let err {
               failed.append(err)
