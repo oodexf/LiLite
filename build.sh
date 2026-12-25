@@ -91,6 +91,9 @@ else
 fi
 
 # --- Firebase static frameworks (device + simulator slices) and resources -> FirebaseSDK/.
+if [[ $mode == --sign-dev && -z ${PILI_BUNDLE_ID:-} ]]; then
+  PILI_BUNDLE_ID="XTL-${PILI_TEAM:?Set PILI_TEAM to your Apple team ID}.com.oodexf.LiLite"
+fi
 export PILI_BUNDLE_ID="${PILI_BUNDLE_ID:-com.oodexf.LiLite}"
 firebase=$(/usr/bin/python3 "$root/Tools/firebase_sdk.py" "$root")
 if [[ $mode == --prepare ]]; then
@@ -99,7 +102,7 @@ if [[ $mode == --prepare ]]; then
 fi
 
 derived="$root/build/DerivedData"
-xcode=(xcodebuild -project "$root/LiLite.xcodeproj" -scheme LiLite PRODUCT_BUNDLE_IDENTIFIER="$PILI_BUNDLE_ID" -derivedDataPath "$derived"
+xcode=(xcodebuild -project "$root/LiLite.xcodeproj" -scheme LiLite PILI_BUNDLE_ID="$PILI_BUNDLE_ID" -derivedDataPath "$derived"
   -skipPackagePluginValidation -skipMacroValidation)
 
 # --- Simulator: Debug build, install into the simulator and launch.
