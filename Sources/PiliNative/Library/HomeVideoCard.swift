@@ -38,6 +38,7 @@ struct HomeVideoCard: View {
           }
         }
         .overlay(alignment: .bottom) { stats }
+        .overlay(alignment: .topLeading) { if video.isVertical == true { verticalBadge } }
         .clipped()
         .cardZoomCover(radius: HomeCardStyle.radius)
       VStack(alignment: .leading, spacing: 6) {
@@ -51,6 +52,15 @@ struct HomeVideoCard: View {
     .background(Color(uiColor: .secondarySystemGroupedBackground))
     .clipShape(RoundedRectangle(cornerRadius: HomeCardStyle.radius, style: .continuous))
     .contentShape(RoundedRectangle(cornerRadius: HomeCardStyle.radius, style: .continuous))
+  }
+  /// 2.0.1 marks portrait videos on the cover, apart from the reason badge and the uploader below.
+  /// `isVertical` comes from the picture's size (1:1 is not portrait, like `FullscreenPolicy`),
+  /// falling back to the mobile feed's 竖屏 reason (#5).
+  private var verticalBadge: some View {
+    Text("竖屏").font(.caption2.weight(.semibold)).foregroundStyle(.white)
+      .padding(.horizontal, 5).padding(.vertical, 2)
+      .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+      .padding(6)
   }
   private var stats: some View {
     HStack(spacing: 10) {
