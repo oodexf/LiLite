@@ -28,35 +28,67 @@ case "$mode" in
   *) media_modes=(ios) ;;
 esac
 vendor="$root/MediaKit/Vendor"
-rm -rf "$vendor/lib"   # pre-xcframework layout
-mkdir -p "$vendor/include"
-for media in "${media_modes[@]}"; do
-  sdkname=iphoneos; [[ $media == iossim ]] && sdkname=iphonesimulator
-  ffmpeg_prefix=$(bash "$root/MediaKit/build-ffmpeg.sh" "$media")
-  caption_prefix=$(/usr/bin/python3 "$root/MediaKit/build-subtitles.py" "$media")
-  mpv_prefix=$(/usr/bin/python3 "$root/MediaKit/build-mpv.py" "$media")
-  slice="$vendor/$sdkname"
-  rm -rf "$slice"; mkdir -p "$slice"
-  libs=()
-  for prefix in "$ffmpeg_prefix" "$caption_prefix" "$mpv_prefix"; do
-    # Same recipe, same arch: the headers are identical for both slices.
-    rsync -a "$prefix/include/" "$vendor/include/"
-    libs+=("$prefix"/lib/*.a)
+build_vendor() {
+  rm -rf "$vendor/lib"   # pre-xcframework layout
+  mkdir -p "$vendor/include"
+  for media in "${media_modes[@]}"; do
+    sdkname=iphoneos; [[ $media == iossim ]] && sdkname=iphonesimulator
+    ffmpeg_prefix=$(bash "$root/MediaKit/build-ffmpeg.sh" "$media")
+    caption_prefix=$(/usr/bin/python3 "$root/MediaKit/build-subtitles.py" "$media")
+    mpv_prefix=$(/usr/bin/python3 "$root/MediaKit/build-mpv.py" "$media")
+    slice="$vendor/$sdkname"
+    rm -rf "$slice"; mkdir -p "$slice"
+    libs=()
+    for prefix in "$ffmpeg_prefix" "$caption_prefix" "$mpv_prefix"; do
+      # Same recipe, same arch: the headers are identical for both slices.
+      rsync -a "$prefix/include/" "$vendor/include/"
+      libs+=("$prefix"/lib/*.a)
+    done
+    libtool -static -no_warning_for_no_symbols -o "$slice/libPiliMediaVendor.a" "${libs[@]}"
+    if [[ $media == ios ]]; then
+      # LGPL relinking material shipped next to device releases.
+      mkdir -p "$root/dist/MPV/include"
+      cp "$mpv_prefix/lib/libmpv.a" "$mpv_prefix/lib/libplacebo.a" "$mpv_prefix/build-receipt.json" "$root/dist/MPV/"
+      rsync -a "$mpv_prefix/include/mpv/" "$root/dist/MPV/include/mpv/"
+    fi
   done
-  libtool -static -no_warning_for_no_symbols -o "$slice/libPiliMediaVendor.a" "${libs[@]}"
-  if [[ $media == ios ]]; then
-    # LGPL relinking material shipped next to device releases.
-    mkdir -p "$root/dist/MPV/include"
-    cp "$mpv_prefix/lib/libmpv.a" "$mpv_prefix/lib/libplacebo.a" "$mpv_prefix/build-receipt.json" "$root/dist/MPV/"
-    rsync -a "$mpv_prefix/include/mpv/" "$root/dist/MPV/include/mpv/"
+  slices=()
+  for sdkname in iphoneos iphonesimulator; do
+    if [[ -f "$vendor/$sdkname/libPiliMediaVendor.a" ]]; then slices+=(-library "$vendor/$sdkname/libPiliMediaVendor.a"); fi
+  done
+  rm -rf "$vendor/PiliMediaVendor.xcframework"
+  xcodebuild -create-xcframework "${slices[@]}" -output "$vendor/PiliMediaVendor.xcframework" >/dev/null
+}
+
+# Keep SwiftPM's relative binaryTarget local. Cache complete, immutable snapshots
+# including the matching LGPL relinking material, never a writable symlink.
+if [[ -z ${PILI_VENDOR_DIR:-} || -n ${PILI_SUBTITLE_RELINK_PREFIX:-} || -n ${PILI_IOS_SDK:-} ]]; then
+  build_vendor
+else
+  key=$(
+    cd "$root"
+    { xcodebuild -version; shasum -a 256 build.sh MediaKit/build-* MediaKit/patches/*.patch; } |
+      shasum -a 256 | cut -d' ' -f1
+  )
+  mkdir -p "$PILI_VENDOR_DIR"
+  cache="$PILI_VENDOR_DIR/$key"
+  exec 8>"$PILI_VENDOR_DIR/.vendor.lock"
+  /usr/bin/python3 -c 'import fcntl; fcntl.flock(8, fcntl.LOCK_EX)'
+  if [[ ! -f "$cache/ready" ]]; then
+    media_modes=(ios iossim)
+    vendor="$cache/Vendor"
+    build_vendor
+    mkdir -p "$cache/MPV"
+    rsync -a "$root/dist/MPV/" "$cache/MPV/"
+    touch "$cache/ready"
+  else
+    echo "Using cached MediaKit libraries: $cache"
   fi
-done
-slices=()
-for sdkname in iphoneos iphonesimulator; do
-  if [[ -f "$vendor/$sdkname/libPiliMediaVendor.a" ]]; then slices+=(-library "$vendor/$sdkname/libPiliMediaVendor.a"); fi
-done
-rm -rf "$vendor/PiliMediaVendor.xcframework"
-xcodebuild -create-xcframework "${slices[@]}" -output "$vendor/PiliMediaVendor.xcframework" >/dev/null
+  mkdir -p "$root/MediaKit/Vendor" "$root/dist/MPV"
+  rsync -a --delete "$cache/Vendor/" "$root/MediaKit/Vendor/"
+  rsync -a "$cache/MPV/" "$root/dist/MPV/"
+  exec 8>&-
+fi
 
 # --- Firebase static frameworks (device + simulator slices) and resources -> FirebaseSDK/.
 firebase=$(/usr/bin/python3 "$root/Tools/firebase_sdk.py" "$root")
@@ -78,7 +110,7 @@ if [[ $mode == --sim ]]; then
     sim=$(xcrun simctl list devices available | sed -n 's/^ *\(iPhone [^(]*\) (\([0-9A-F-]*\)).*/\2/p' | head -1)
     [[ -n $sim ]] || { echo "No iPhone simulator available; create one in Xcode > Window > Devices and Simulators." >&2; exit 1; }
     xcrun simctl boot "$sim"
-    open -a Simulator
+    open -a Simulator || echo "Simulator GUI unavailable, continuing with simctl" >&2
   fi
   bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
   xcrun simctl install "$sim" "$app"
