@@ -418,7 +418,7 @@ struct DynamicCard: View {
         Button("稍后再看", systemImage: "clock") { Task { await addLater(bvid, user: uid) } }.disabled(busy)
       }
       if let url = shareURL {
-        ShareLink(item: url) { Label("分享动态", systemImage: "square.and.arrow.up") }
+        ShareButton(payload: SharePayload(kind: .dynamic, title: entry.shareTitle, url: url), coverURL: entry.shareCover, title: "分享动态")
         Button("复制链接", systemImage: "link") { UIPasteboard.general.string = url.absoluteString }
       }
       if !entry.blockedAttachment, let kind = entry.replyType, [11, 12, 17].contains(kind),
@@ -571,7 +571,13 @@ struct DynamicActionBar: View {
       likeButton
     case .share:
       if let link {
-        ShareLink(item: link) { item(action.symbol, action.label) }.accessibilityLabel(action.label)
+        Button {
+          Task { @MainActor in
+            let payload = SharePayload(
+              kind: .dynamic, title: entry.shareTitle, url: link, cover: await SharePresenter.cover(entry.shareCover))
+            SharePresenter.present(payload)
+          }
+        } label: { item(action.symbol, action.label) }.accessibilityLabel(action.label)
       }
     case .copyLink:
       if let link {

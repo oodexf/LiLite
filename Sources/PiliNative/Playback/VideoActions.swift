@@ -54,7 +54,7 @@ struct VideoActions: View {
       let page=video.pages?.first(where:{$0.cid==cid})?.page
       if let url=ArchiveSharePoint.archive(video.bvid,page:page){
         Section {
-          ArchiveShareButtons(normal:url){ArchiveSharePoint.archive(video.bvid,page:page,time:seconds())}
+          ArchiveShareButtons(normal:url,title:video.title,cover:video.cover){ArchiveSharePoint.archive(video.bvid,page:page,time:seconds())}
           MediaMomentButton(resource: .archive(video), selection: $sharingMoment)
           if let aid = video.aid, aid > 0 {
             IMShareButton(

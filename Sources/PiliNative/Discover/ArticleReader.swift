@@ -475,7 +475,7 @@ struct ArticleReader: View {
             }
           }
           if let url = publicURL {
-            ShareLink(item: url)
+            ShareButton(payload: SharePayload(kind: .article, title: doc.title, url: url), coverURL: pictures.first?.url)
             Button("复制链接", systemImage: "link") { UIPasteboard.general.url = url }
             if let article = doc.article ?? (doc.commentType == 12 ? doc.commentID : nil) {
               IMShareButton(

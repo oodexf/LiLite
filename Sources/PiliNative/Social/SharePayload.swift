@@ -62,19 +62,21 @@ final class ShareItemSource: NSObject, UIActivityItemSource {
   }
 }
 
-private struct ShareSheet: UIViewControllerRepresentable {
-  let payload: SharePayload
-  func makeUIViewController(context: Context) -> UIActivityViewController {
-    UIActivityViewController(activityItems: [ShareItemSource(payload)], applicationActivities: nil)
-  }
-  func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-}
-
+/// The share action for menus and bars: loads the cover for the preview (briefly), then presents
+/// the system sheet from UIKit so it works from inside a menu.
 struct ShareButton: View {
   let payload: SharePayload
-  @State private var showing = false
+  var coverURL: URL? = nil
+  var title = "分享链接"
   var body: some View {
-    Button("分享链接", systemImage: "square.and.arrow.up") { showing = true }
-      .sheet(isPresented: $showing) { ShareSheet(payload: payload) }
+    Button(title, systemImage: "square.and.arrow.up") {
+      Task { @MainActor in
+        var shared = payload
+        if shared.cover == nil, let image = await SharePresenter.cover(coverURL) {
+          shared = SharePayload(kind: payload.kind, title: payload.title, url: payload.url, cover: image)
+        }
+        SharePresenter.present(shared)
+      }
+    }
   }
 }

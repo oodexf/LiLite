@@ -853,7 +853,10 @@ private struct SeasonActionColumns: View {
       .disabled(busy || aid == nil)
       if let url = ArchiveSharePoint.episode(episode.id) {
         Section {
-          ArchiveShareButtons(normal: url) {
+          ArchiveShareButtons(
+            normal: url, title: [seasonTitle, episode.label].compactMap { $0 }.joined(separator: " "),
+            cover: episode.cover.flatMap(httpsURL), kind: .season
+          ) {
             ArchiveSharePoint.episode(episode.id, time: model.engine.currentTime().seconds)
           }
           MediaMomentButton(
