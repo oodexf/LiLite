@@ -251,7 +251,7 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
     await reconcile(list)
   }
   nonisolated private static func valid(_ v: OfflineVideo) -> Bool {
-    v.validScope && v.cid > 0
+    v.validScope && v.cid > 0 && (!v.isAudioOnly || (v.scoped == true && v.components == ["audio"]))
       && v.bvid.range(of: "^BV[0-9A-Za-z]{10}$", options: .regularExpression) != nil
       && Set(v.components).count == v.components.count && !v.components.isEmpty
       && (v.legacyMedia || v.components.allSatisfy { ["movie", "video", "audio"].contains($0) })
@@ -378,20 +378,21 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
   }
   func existing(_ v: OfflineVideo, owner: String) -> OfflineVideo? {
     list.first {
-      $0.bvid == v.bvid && $0.cid == v.cid && $0.episode == v.episode && $0.cacheOwner == owner
+      $0.bvid == v.bvid && $0.cid == v.cid && $0.episode == v.episode && $0.cacheOwner == owner && $0.isAudioOnly == v.isAudioOnly
     }
   }
   func add(
     _ video: Video, cid: Int64, quality: Int? = nil, audioQuality: Int? = nil, owner: String,
-    extras: Bool = true, singleFile: Bool = false,
+    extras: Bool = true, singleFile: Bool = false, audioOnly: Bool = false,
     collection: (id: Int64, title: String, order: Int)? = nil
   ) async -> String? {
     let part = video.pages?.first(where: { $0.cid == cid })?.part ?? ""
     var v = OfflineVideo(bvid: video.bvid, cid: cid, title: video.title, part: part)
-    v.quality = quality
+    v.audioOnly = audioOnly
+    v.quality = audioOnly ? nil : quality
     v.audioQuality = audioQuality; v.cacheOwner = owner; v.scoped = true; v.cover = video.pic
     v.pageOrder = video.pages?.firstIndex(where: { $0.cid == cid }).map { $0 + 1 }
-    v.singleFile = singleFile
+    v.singleFile = singleFile && !audioOnly
     if let collection {
       v.seriesID = "ugc:" + String(collection.id); v.collectionTitle = collection.title;
       v.pageOrder = collection.order
@@ -446,6 +447,7 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
       }.joined()
     }
     func legacy(_ body: LegacyDURLBody) throws -> Plan {
+      guard !v.isAudioOnly else { throw ServiceError("这个视频不能只缓存音频") }
       guard v.audioQuality == nil else { throw ServiceError("此视频的音视频保存在同一片段中") }
       guard v.quality == nil || v.quality == body.quality else { throw ServiceError("所选画质已不可用") }
       let parts = try body.parts
@@ -459,7 +461,7 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
       }
       return .init(row: row, ref: ref, streams: streams, identity: identity)
     }
-    if v.episode == nil, v.audioQuality == nil, v.singleFile == true || forceMovie {
+    if !v.isAudioOnly, v.episode == nil, v.audioQuality == nil, v.singleFile == true || forceMovie {
       let src = try await BiliAPI.shared.legacyPlayback(v.bvid, cid: v.cid, quality: v.quality ?? 64,
         expectedAccount: pinned, forCache: true, preferMP4: true)
       return try legacy(src.body)
@@ -482,23 +484,26 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
         do {
           d = try await BiliAPI.shared.formats(v.bvid, cid: v.cid, expectedAccount: pinned, forCache: true)
         } catch let error as ServiceError where error.message == "这个视频没有分轨播放地址" {
+          guard !v.isAudioOnly else { throw ServiceError("这个视频不能只缓存音频") }
           let granted = try await BiliAPI.shared.legacyPlayback(v.bvid, cid: v.cid,
             quality: v.quality ?? 127, expectedAccount: pinned, forCache: true)
           return try legacy(granted.body)
         }
       }
       row.audioMeasurements = d.volume
-      let qualities = Array(Set(d.video.filter(PlaybackOption.supportsOfflineVideo).map(\.id)))
-      if let selected = v.quality, !qualities.contains(selected) {
-        throw ServiceError("所选画质当前不可用，请重新选择")
+      if !v.isAudioOnly {
+        let qualities = Array(Set(d.video.filter(PlaybackOption.supportsOfflineVideo).map(\.id)))
+        if let selected = v.quality, !qualities.contains(selected) {
+          throw ServiceError("所选画质当前不可用，请重新选择")
+        }
+        let q = v.quality ?? OfflineQuality.video(qualities)
+        guard let stream = PlaybackOption.chooseOfflineVideo(d.video.filter { $0.id == q }),
+          !stream.routes(audio: false).isEmpty
+        else { throw ServiceError("所选画质没有可缓存的视频") }
+        streams = [("video", stream.routes(audio: false))]
+        identity["video"] = tag(stream)
+        row.quality = q
       }
-      let q = v.quality ?? OfflineQuality.video(qualities)
-      guard let stream = PlaybackOption.chooseOfflineVideo(d.video.filter { $0.id == q }),
-        !stream.routes(audio: false).isEmpty
-      else { throw ServiceError("所选画质没有可缓存的视频") }
-      streams = [("video", stream.routes(audio: false))]
-      identity["video"] = tag(stream)
-      row.quality = q
       let tracks = (d.audio ?? []).filter { v.audioQuality == nil || $0.id == v.audioQuality }
       let supportedAudio = tracks.filter(PlaybackOption.supportsAudio)
       if let id = OfflineQuality.audio(supportedAudio.map(\.id)),
@@ -506,7 +511,9 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
         streams.append(("audio", audio.routes(audio: true)))
         identity["audio"] = tag(audio)
         row.audioQuality = audio.id
-      } else if d.advertisedAudio || v.audioQuality != nil {
+      } else if v.isAudioOnly && (d.audio ?? []).isEmpty {
+        throw ServiceError("这个视频不能只缓存音频")
+      } else if v.isAudioOnly || d.advertisedAudio || v.audioQuality != nil {
         throw ServiceError("此音轨暂不支持离线播放")
       }
     }
@@ -926,16 +933,16 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
           if !Task.isCancelled { issues.append(kind + "：" + error.localizedDescription) }
         }
       }
-      if mode == .all || mode == .comments {
+      if !v.isAudioOnly, mode == .all || mode == .comments {
         await attempt("弹幕") { try await OfflineExtras.updateComments(v, dir: dir) }
       }
       if mode == .all || mode == .captions {
         await attempt("字幕") { try await OfflineExtras.updateCaptions(v, dir: dir) }
       }
-      if mode == .all || mode == .minimal || mode == .art {
+      if !v.isAudioOnly, mode == .all || mode == .minimal || mode == .art {
         await attempt("封面") { try await OfflineExtras.updateCover(v, dir: dir) }
       }
-      if mode == .segments
+      if !v.isAudioOnly, mode == .segments
         || ((mode == .all || mode == .minimal) && v.episode == nil
           && UserDefaults.standard.bool(forKey: "sponsor.enabled"))
       {
@@ -1114,6 +1121,24 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
     }
     return (sizes, unavailable)
   }
+  func localAudio(bvid: String, cid: Int64, owner: String) async throws -> OfflineAudioLease? {
+    await readyIndex()
+    let matches = list.filter {
+      $0.bvid == bvid && $0.cid == cid && $0.matchesOwner(owner) && $0.phase == .saved
+        && $0.components.contains("audio") && Self.valid($0) && !removingTokens.contains($0.token)
+    }
+    guard let row = matches.first(where: { $0.isAudioOnly }) ?? matches.first else { return nil }
+    guard (try await AccountJar.shared.localOwner(.role(.video)) ?? "") == owner else {
+      throw ServiceError("视频账号已切换")
+    }
+    let files = try await OfflineMediaStore.shared.files(row, app: directory, pinLocal: true)
+    try Task.checkCancellation()
+    guard (try await AccountJar.shared.localOwner(.role(.video)) ?? "") == owner,
+      list.contains(where: { $0.token == row.token && $0.phase == .saved }),
+      !removingTokens.contains(row.token), let url = files.files["audio"]
+    else { throw ServiceError("音频缓存已不可用") }
+    return OfflineAudioLease(url: url, token: row.token, files: files)
+  }
   func playerItem(_ v: OfflineVideo) async throws -> AVPlayerItem {
     guard Self.valid(v), v.phase == .saved else { throw ServiceError("媒体未就绪") }
     do {
@@ -1173,4 +1198,10 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
     }
     return try await checked(AVPlayerItem(asset: composition))
   }
+}
+
+struct OfflineAudioLease {
+  let url: URL
+  let token: String
+  fileprivate let files: OfflinePlaybackFiles
 }

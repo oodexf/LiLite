@@ -26,7 +26,7 @@ enum OfflinePackage {
   static func validToken(_ token: String) -> Bool {
     token.range(
       of:
-        "^BV[0-9A-Za-z]{10}-[0-9]+(~(g|u[0-9]{1,20})(~[pc][0-9]{1,20})?)?:(original|[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12})$",
+        "^BV[0-9A-Za-z]{10}-[0-9]+(~(g|u[0-9]{1,20})(~[pc][0-9]{1,20})?(~a)?)?:(original|[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12})$",
       options: .regularExpression) != nil
   }
   static func package(_ root: URL, _ token: String) throws -> URL {

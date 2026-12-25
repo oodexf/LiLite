@@ -24,12 +24,14 @@ struct OfflineVideo: Codable, Identifiable {
   var episode: EpisodeResource?, cacheOwner: String?, episodeClips: [EpisodeClip]?
   // Old packages keep their original file names; new ones separate different video identities.
   var scoped: Bool? = nil, cover: String? = nil, singleFile: Bool?, collectionTitle: String?
+  var audioOnly: Bool? = nil
+  var isAudioOnly: Bool { audioOnly == true }
   var mediaID: String { "\(bvid)-\(cid)" }
   var id: String {
     guard scoped == true else { return mediaID }
     let who = (cacheOwner ?? "").isEmpty ? "g" : "u" + (cacheOwner ?? "")
     let resource = episode.map { ($0.course ? "~c" : "~p") + String($0.id) } ?? ""
-    return mediaID + "~" + who + resource
+    return mediaID + "~" + who + resource + (isAudioOnly ? "~a" : "")
   }
   var sealsMedia: Bool { episode != nil || (scoped == true && cacheOwner?.isEmpty == false) }
   func matchesOwner(_ uid: String) -> Bool { cacheOwner == uid }
@@ -64,7 +66,7 @@ struct OfflineVideo: Codable, Identifiable {
   var location: OfflinePlace { storedAt ?? .app }
   var streams: [String]?
   var legacyDurations: [Double]?
-  var components: [String] { streams ?? ["movie"] }
+  var components: [String] { streams ?? (isAudioOnly ? ["audio"] : ["movie"]) }
   var legacyMedia: Bool { LegacyMediaComponents.ordered(components) }
   func key(_ component: String) -> String {
     if let generation { return id + "|" + generation.uuidString + "|" + component }
