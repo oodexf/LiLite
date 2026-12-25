@@ -509,40 +509,31 @@ struct DynamicCard: View {
   }
 }
 
-/// Forward / comment / like, three equal buttons as in the original client's ActionPanel. With
-/// `share` it is the detail page's bottom bar (forward / share / comment / like).
+/// Three equal buttons as in the original client's ActionPanel, forward / comment / like unless
+/// 设置 › 动态 › 动态卡片按钮 says otherwise. With `share` it is the detail page's bottom bar, which
+/// adds 分享 (see `DynamicActionSlots.detail`).
 struct DynamicActionBar: View {
   let entry: DynamicEntry
   var openComments: (() -> Void)? = nil
   var share = false
   var changed: () -> Void = {}
   @EnvironmentObject private var accounts: AccountContext
+  @AppStorage(DynamicActionSlots.key) private var slots = DynamicActionSlots.fallbackRaw
   @State private var likedReceipt: Bool?
   @State private var repost = false
   @State private var login = false
   @State private var busy = false
   @State private var issue: String?
 
+  private var actions: [DynamicAction] {
+    let chosen = DynamicActionSlots.decode(slots)
+    return share ? DynamicActionSlots.detail(chosen) : chosen
+  }
+  private var link: URL? { URL(string: "https://t.bilibili.com/" + entry.id) }
+
   var body: some View {
     HStack(spacing: 0) {
-      Button {
-        if accounts.state.active == nil { login = true } else { repost = true }
-      } label: {
-        item("arrowshape.turn.up.right", count(entry.forwardCount) ?? "转发")
-      }.accessibilityLabel("转发")
-      if share, let url = URL(string: "https://t.bilibili.com/" + entry.id) {
-        ShareLink(item: url) { item("square.and.arrow.up", "分享") }.accessibilityLabel("分享")
-      }
-      if let openComments {
-        Button { TouchFeedback.light(); openComments() } label: {
-          item("bubble.left", count(entry.commentCount) ?? "评论")
-        }.accessibilityLabel("评论")
-      } else {
-        MomentGo(target: .detail(entry.id, focusReplies: true)) {
-          item("bubble.left", count(entry.commentCount) ?? "评论")
-        }.accessibilityLabel("评论")
-      }
-      likeButton
+      ForEach(Array(actions.enumerated()), id: \.offset) { _, action in button(action) }
     }
     .buttonStyle(.plain)
     .foregroundStyle(.secondary)
@@ -555,6 +546,44 @@ struct DynamicActionBar: View {
       Button("好") {}
     } message: {
       Text(issue ?? "")
+    }
+  }
+
+  @ViewBuilder private func button(_ action: DynamicAction) -> some View {
+    switch action {
+    case .forward:
+      Button {
+        if accounts.state.active == nil { login = true } else { repost = true }
+      } label: {
+        item(action.symbol, count(entry.forwardCount) ?? action.label)
+      }.accessibilityLabel(action.label)
+    case .comment:
+      if let openComments {
+        Button { TouchFeedback.light(); openComments() } label: {
+          item(action.symbol, count(entry.commentCount) ?? action.label)
+        }.accessibilityLabel(action.label)
+      } else {
+        MomentGo(target: .detail(entry.id, focusReplies: true)) {
+          item(action.symbol, count(entry.commentCount) ?? action.label)
+        }.accessibilityLabel(action.label)
+      }
+    case .like:
+      likeButton
+    case .share:
+      if let link {
+        ShareLink(item: link) { item(action.symbol, action.label) }.accessibilityLabel(action.label)
+      }
+    case .copyLink:
+      if let link {
+        Button {
+          UIPasteboard.general.url = link
+          TouchFeedback.light()
+          AppToast.show("已复制链接")
+        } label: { item(action.symbol, action.label) }.accessibilityLabel(action.label)
+      }
+    case .none:
+      // The position stays, empty, so the other buttons keep their place.
+      Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityHidden(true)
     }
   }
 
@@ -571,7 +600,7 @@ struct DynamicActionBar: View {
           Button("取消点赞", systemImage: "hand.thumbsup.fill") { Task { await thumb(false, user: uid) } }
         } label: {
           item("hand.thumbsup", count(entry.likeCount) ?? "点赞")
-        }.disabled(busy).accessibilityLabel("点赞")
+        }.accessibilityLabel("点赞")
       } else {
         Button {
           TouchFeedback.light()
@@ -580,7 +609,7 @@ struct DynamicActionBar: View {
           item(liked ? "hand.thumbsup.fill" : "hand.thumbsup", count(shown) ?? "点赞")
             .foregroundStyle(liked ? Color.accentColor : Color.secondary)
             .contentTransition(.symbolEffect(.replace))
-        }.disabled(busy).accessibilityLabel(liked ? "取消点赞" : "点赞")
+        }.accessibilityLabel(liked ? "取消点赞" : "点赞")
       }
     } else {
       Button { login = true } label: { item("hand.thumbsup", count(entry.likeCount) ?? "点赞") }
@@ -593,14 +622,11 @@ struct DynamicActionBar: View {
     return n.formatted(.number.notation(.compactName))
   }
   private func item(_ symbol: String, _ label: String) -> some View {
-    HStack(spacing: 5) {
-      Image(systemName: symbol).font(.system(size: 15, weight: .medium))
-      Text(label).font(.footnote).monospacedDigit().lineLimit(1)
-    }
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .contentShape(Rectangle())
+    DynamicActionFace(symbol: symbol, label: label)
   }
 
+  /// `busy` only drops repeated taps; the button keeps its colour during the request instead of
+  /// greying out for a moment (fixed upstream in 1.0.40).
   @MainActor private func thumb(_ add: Bool, user uid: String) async {
     guard !busy, accounts.state.active == uid else { return }
     busy = true

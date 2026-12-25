@@ -15,6 +15,7 @@ CaptionStylePanel/水平边距	subtitlePaddingH	caption.horizontal	24.0
 CaptionStylePanel/背景不透明度	subtitleBgOpaticy	caption.opacity	0.67
 CommunityFilterPanel/UP 主面板	upPanelPosition 动态页UP主显示位置
 CommunityFilterPanel/公开动态和转发	enableCreateDynAntifraud 发布/转发动态反诈 发布/转发动态后检查动态是否可见	social.verifyPost	false
+CommunityFilterPanel/动态卡片按钮	动态卡片底部按钮 自定义按钮 转发 评论 点赞 分享 复制链接 不显示
 CommunityFilterPanel/展开正在直播的 UP 主	expandDynLivePanel 动态页展开正在直播UP列表	social.expandLive	false
 CommunityFilterPanel/显示争议信息	showDynDispute 显示动态警告/争议信息	social.dispute	false
 CommunityFilterPanel/显示互动摘要	showDynInteraction 开启后则在动态卡片底部显示互动内容（如关注的人点赞、热评等 显示动态互动内容	social.interaction	true
