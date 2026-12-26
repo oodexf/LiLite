@@ -76,6 +76,24 @@ struct NavigationLayout: Codable, Equatable {
   /// The original's three columns; search is reached from the home header, never a column.
   static let columns: [MainTab] = [.home, .dynamics, .mine]
   var tabs = Self.columns, channels = HomeChannel.allCases
+  enum CoverRatio: String, Codable, CaseIterable {
+    case standard = "4:3", wide = "16:9"
+    var aspect: Double { self == .standard ? 4.0 / 3 : 16.0 / 9 }
+  }
+  var singleColumn = false, homeColumns = 0, coverRatio = CoverRatio.standard
+  var showASMR = false, swipeTabs = false
+  func columnCount(automatic: Int, largeScreen: Bool) -> Int {
+    if singleColumn { return 1 }
+    return largeScreen && (2...6).contains(homeColumns) ? homeColumns : max(1, automatic)
+  }
+  var swipeOrder: [MainTab] { tabs.filter { Self.columns.contains($0) } }
+  /// Logical order, independent of screen direction. No wrapping at either edge.
+  func adjacent(to current: MainTab, step: Int) -> MainTab? {
+    let order = swipeOrder
+    guard swipeTabs, step == -1 || step == 1, let index = order.firstIndex(of: current),
+      order.indices.contains(index + step) else { return nil }
+    return order[index + step]
+  }
   var launch = MainTab.home
   var sidebar = false, iconOnly = false, tabletNav = true, floating = false, spaciousBar = true
   var collapseTop = true, collapseBottom = true, animateTabs = false, directBack = false
@@ -85,10 +103,16 @@ struct NavigationLayout: Codable, Equatable {
   private enum CodingKeys: String, CodingKey {
     case tabs, channels, launch, sidebar, iconOnly, tabletNav, floating, spaciousBar, collapseTop,
       collapseBottom, animateTabs, directBack, hideMode, mineTabs
+    case singleColumn, homeColumns, coverRatio, showASMR, swipeTabs
   }
   init(from d: Decoder) throws {
     self.init()
     let c = try d.container(keyedBy: CodingKeys.self)
+    singleColumn = try c.decodeIfPresent(Bool.self, forKey: .singleColumn) ?? singleColumn
+    homeColumns = try c.decodeIfPresent(Int.self, forKey: .homeColumns) ?? homeColumns
+    coverRatio = try c.decodeIfPresent(CoverRatio.self, forKey: .coverRatio) ?? coverRatio
+    showASMR = try c.decodeIfPresent(Bool.self, forKey: .showASMR) ?? showASMR
+    swipeTabs = try c.decodeIfPresent(Bool.self, forKey: .swipeTabs) ?? swipeTabs
     // Older layouts may still list a search column; the original has none.
     let stored = (try c.decodeIfPresent([MainTab].self, forKey: .tabs) ?? tabs).filter { $0 != .search }
     tabs = stored.isEmpty ? Self.columns : stored
@@ -108,6 +132,7 @@ struct NavigationLayout: Codable, Equatable {
     mineTabs = try c.decodeIfPresent([MineSection].self, forKey: .mineTabs) ?? mineTabs
   }
   func validate() throws {
+    guard homeColumns == 0 || (2...6).contains(homeColumns) else { throw ServiceError("首页列数需要设为自动或 2 至 6 列") }
     guard Set(mineTabs).count == mineTabs.count else { throw ServiceError("我的栏目有重复项") }
     guard !tabs.isEmpty, Set(tabs).count == tabs.count, tabs.contains(launch), !channels.isEmpty,
       Set(channels).count == channels.count

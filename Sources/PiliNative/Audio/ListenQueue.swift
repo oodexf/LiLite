@@ -85,7 +85,7 @@ struct ListenTrack: Codable, Identifiable, Equatable {
     warmNeighbors()
   }
   private func warmNeighbors() {
-    guard let t = current, offlineAudio == nil, player.rate > 0 else { return }
+    guard asmrList.isEmpty, let t = current, offlineAudio == nil, player.rate > 0 else { return }
     let remote = serviceQueue && (catalog.usesListener || catalog.origin?.source == 1)
       && catalog.tracks.contains { $0.bvid == t.bvid }
     let rows = remote ? catalog.tracks : tracks
@@ -351,6 +351,7 @@ struct ListenTrack: Codable, Identifiable, Equatable {
     metadata()
   }
   func pause() {
+    asmrLookup?.cancel()
     if afterRestore({ self.pause() }) { return }
     interruptionGate.invalidate()
     persist(final: true)
@@ -384,7 +385,43 @@ struct ListenTrack: Codable, Identifiable, Equatable {
     playing = true
     metadata()
   }
+  private var asmrList: [Video] = []
+  private var asmrLookup: Task<Void, Never>?
+  /// Search results have no CID. Resolve only the requested item, keeping the saved queue intact.
+  func playASMR(_ videos: [Video], from bvid: String? = nil, shuffle: Bool = false) {
+    if afterRestore({ self.playASMR(videos, from: bvid, shuffle: shuffle) }) { return }
+    var seen = Set<String>()
+    var list = videos.filter { !$0.bvid.isEmpty && seen.insert($0.bvid).inserted }
+    if shuffle { list.shuffle() }
+    guard let first = bvid ?? list.first?.bvid, list.contains(where: { $0.bvid == first }) else { return }
+    asmrLookup?.cancel()
+    let token = epoch, account = owner
+    asmrLookup = Task { [weak self] in
+      do {
+        let video = try await BiliAPI.shared.detail(first)
+        guard video.bvid == first, let cid = video.cid ?? video.pages?.first?.cid, cid > 0 else {
+          throw ServiceError("无法取得这条视频的音频信息")
+        }
+        guard try await AccountJar.shared.localOwner() == account, let self,
+          self.epoch == token, self.owner == account, !Task.isCancelled else { return }
+        let track = ListenTrack(video, cid: cid)
+        self.asmrLookup = nil
+        self.start(track, at: 0, within: track.id, local: true)
+        self.asmrList = list
+      } catch {
+        guard let self, self.epoch == token, !Task.isCancelled else { return }
+        self.issue = error.localizedDescription
+      }
+    }
+  }
   func step(_ direction: Int, automatic: Bool = false) {
+    if let current, let index = asmrList.firstIndex(where: { $0.bvid == current.bvid }) {
+      guard direction == 1 || direction == -1 else { return }
+      if asmrList.indices.contains(index + direction) {
+        playASMR(asmrList, from: asmrList[index + direction].bvid)
+      } else if automatic { pause() }
+      return
+    }
     guard let t = current, let anchor = anchorID else { return }
     navigate(direction, automatic: automatic, t: t, anchor: anchor, mayFetch: true)
   }
@@ -797,6 +834,9 @@ struct ListenTrack: Codable, Identifiable, Equatable {
     serviceQueue = false
   }
   private func resetPlayer() {
+    asmrLookup?.cancel()
+    asmrLookup = nil
+    asmrList = []
     recorded = false
     allowedAtStart = false
     startup = nil

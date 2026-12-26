@@ -18,7 +18,7 @@ import Security
       for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
     let staged = scope == .all ? try LocalResetPolicy.removeManagedData(in: root) : nil
     do {
-      try await SigningReminder.set(.off)
+      try? await SigningReminder.set(.off)
       if scope == .all {
         let ids = accounts.state.accounts.map(\.id)
         try await AccountJar.shared.clearForLocalReset()
