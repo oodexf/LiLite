@@ -25,7 +25,7 @@ final class PlayerModel: ObservableObject {
   @Published var playing = false
   @Published private(set) var hasPlayed = false
   @Published private(set) var pictureSize = CGSize.zero
-  @Published var ready = false
+  @Published var ready = false { didSet { if ready && !oldValue { restoreGenerated() } } }
   @Published var error: String?
   @Published var bullets: [Bullet] = []
   @Published var sponsorDrafts: [SponsorDraft] = []
@@ -777,6 +777,7 @@ final class PlayerModel: ObservableObject {
     }
   }
   private func adoptFormats(_ options: DashFormats) {
+    defer { if ready { restoreGenerated() } }
     dash = options
     spokenTracks = options.spoken
     spokenLanguage = options.selectedLanguage
@@ -1261,6 +1262,74 @@ final class PlayerModel: ObservableObject {
     }
     error = message ?? "暂时无法播放这个视频"
   }
+  private var generatedKey: GeneratedSubtitles.Key?
+  private var speechWork: Task<Void, Error>?
+  private var speechKey: GeneratedSubtitles.Key? {
+    guard let cid = activeCID, let owner = activeVideoOwner, let dash, let audio = selectedAudioStream,
+      !isPreview || dash.isPreview else { return nil }
+    return .init(owner: owner, cid: cid, language: "\(audio.id)-" + (spokenLanguage ?? ""), preview: dash.isPreview || isPreview)
+  }
+  private func restoreGenerated() {
+    let next = speechKey
+    guard generatedKey != next else { return }
+    speechWork?.cancel()
+    generatedKey = next
+    captions.removeGenerated()
+    guard let next else { return }
+    let gen = generation
+    Task { [weak self] in
+      guard let saved = try? await GeneratedSubtitleStore.shared.read(next),
+        let document = try? SubtitleDocument(cues: saved.cues),
+        let current = try? await AccountJar.shared.webSession(.role(.video)), (current.owner ?? "") == next.owner,
+        let self, self.generation == gen, self.speechKey == next else { return }
+      await self.captions.installGenerated(saved, document: document, activate: false)
+    }
+  }
+  func generateSubtitles(locale: Locale = Locale(identifier: "zh-CN"),
+    progress: @escaping @Sendable (SubtitleGenerationProgress) -> Void = { _ in }) async throws {
+    guard speechWork == nil else { throw ServiceError("正在生成字幕") }
+    guard ready, let key = speechKey, let reference, let url = selectedAudioStream?.originals.first,
+      url.scheme == "https" else { throw ServiceError("当前视频没有可供识别的独立音轨") }
+    let limit = key.preview ? duration : nil
+    if let limit, !limit.isFinite || limit <= 0 { throw ServiceError("请等试看时长加载完成") }
+    let gen = generation
+    let work = Task { @MainActor in
+      @MainActor func check() async throws {
+        let current = try await AccountJar.shared.current(.role(.video))?.id ?? ""
+        try Task.checkCancellation()
+        guard current == key.owner, self.generation == gen, self.speechKey == key else {
+          throw ServiceError("视频、音轨或账号已切换")
+        }
+      }
+      let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+      defer { try? FileManager.default.removeItem(at: file) }
+      let transport = RangeTransport(stopOnRateLimit: true)
+      defer { transport.close() }
+      try await SubtitleAudioDownload.write(to: file, progress: progress) { a, b in
+        try await check()
+        var r = URLRequest(url: url, timeoutInterval: 15)
+        MediaClientIdentity.expected(for: url).apply(to: &r, reference: reference)
+        r.httpShouldHandleCookies = false
+        r.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        r.setValue("bytes=\(a)-\(b)", forHTTPHeaderField: "Range")
+        let packet = try await transport.response(r, limit: Int(b - a + 1), acceptsShortResource: a == 0)
+        return (packet.data, packet.total)
+      }
+      try await check()
+      let cues = try await LocalSpeech().transcribe(file, locale: locale, limit: limit, progress: progress)
+      try await check()
+      let doc = try SubtitleDocument(cues: cues)
+      guard !doc.cues.isEmpty else { throw ServiceError("没有识别到语音，请检查音轨和识别语言") }
+      progress(.saving)
+      let saved = GeneratedSubtitles(locale: locale.identifier, cues: doc.cues)
+      try await GeneratedSubtitleStore.shared.save(saved, key: key)
+      try await check()
+      await self.captions.installGenerated(saved, document: doc, activate: true)
+    }
+    speechWork = work
+    defer { speechWork = nil }
+    try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+  }
   func reloadSubtitleCatalog(){
     guard let source=timeline.source,let bv=source.bvid,!bv.isEmpty else{return}
     let gen=generation;subtitleTask?.cancel()
@@ -1430,6 +1499,8 @@ final class PlayerModel: ObservableObject {
     resumeAt = 0
     subtitleTask?.cancel()
     subtitleTask = nil
+    speechWork?.cancel()
+    generatedKey = nil
     captions.reset()
     generation = UUID()
     switchStamp = UUID()

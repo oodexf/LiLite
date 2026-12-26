@@ -12,6 +12,7 @@
   <key>UIBackgroundModes</key><array><string>audio</string></array>
   <key>UIApplicationSupportsIndirectInputEvents</key><true/>
   <key>CADisableMinimumFrameDurationOnPhone</key><true/>
+  <key>NSSpeechRecognitionUsageDescription</key><string>在本机识别当前视频的音频并生成字幕</string>
   <key>NSFaceIDUsageDescription</key><string>验证身份以导入或导出登录账号</string>
   <key>NSPhotoLibraryAddUsageDescription</key><string>保存你选择的图片、实况照片或视频截图</string>
   <key>NSLocalNetworkUsageDescription</key><string>发现并连接同一网络上的投屏设备</string>
