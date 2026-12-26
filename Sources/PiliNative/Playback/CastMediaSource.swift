@@ -10,7 +10,9 @@ actor CastMediaSource {
   private let urls: [URL], reference: URL
   private var preferred = 0, closed = false
   private let authorize: @Sendable () async throws -> Void
-  init(urls: [URL], reference: URL, authorize: @escaping @Sendable () async throws -> Void = {}) {
+  private let acceleration: VODAcceleration?
+  init(urls: [URL], reference: URL, accelerated: Bool = false, authorize: @escaping @Sendable () async throws -> Void = {}) {
+    acceleration = accelerated ? VODAcceleration() : nil
     self.urls = urls
     self.reference = reference
     self.authorize = authorize
@@ -22,6 +24,11 @@ actor CastMediaSource {
       total.map({ upper < $0 }) ?? true
     else { throw URLError(.badURL) }
     try await authorize()
+    if let acceleration, let total, let data = try await acceleration.video(lower, upper, urls: urls,
+      reference: reference, total: total, transport: transport) {
+      try await access()
+      return .init(data: data, total: total, mimeType: nil)
+    }
     var lastError: Error = URLError(.cannotLoadFromNetwork)
     let indices = [preferred] + urls.indices.filter { $0 != preferred }
     for i in indices where urls.indices.contains(i) {
@@ -48,7 +55,7 @@ actor CastMediaSource {
       } catch {
         try Task.checkCancellation()
         try await authorize()
-        if let e = error as? RangeHTTPStatus, [401, 403, 412, 429].contains(e.code) { throw e }
+        if acceleration == nil, let e = error as? RangeHTTPStatus, [401, 403, 412, 429].contains(e.code) { throw e }
         lastError = error
       }
     }

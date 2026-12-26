@@ -11,8 +11,11 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sen
   private let client: MediaClientChoice
   private var active: [ObjectIdentifier: Task<Void, Never>] = [:]
   private var total: Int64?, contentType: String?, stopped = false
+  private let acceleration = VODAcceleration()
+  private let videoRoutes: [URL]
   private let prefix: RangeTransport.Response?
-  init(url: URL, reference: URL, audioOnly: Bool = false, prefix: ListenPrefix? = nil, authorize:(@Sendable() async throws -> Void)?=nil) {
+  init(url: URL, reference: URL, audioOnly: Bool = false, prefix: ListenPrefix? = nil, videoRoutes: [URL] = [], authorize:(@Sendable() async throws -> Void)?=nil) {
+    self.videoRoutes = videoRoutes
     self.prefix = prefix?.url == url ? prefix?.packet : nil
     self.authorize=authorize
     self.url = url
@@ -136,6 +139,9 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sen
               lane: 0, from: next, through: through, endOfMedia: length - 1
             ) { a, b in
               try await self.authorize?()
+              if !self.audioOnly, !self.videoRoutes.isEmpty,
+                let batch = try await self.acceleration.video(a, b, urls: self.videoRoutes,
+                  reference: self.reference, total: length, transport: self.transport) { return batch }
               let got = try await self.response(a, b, limit: Int(b - a + 1))
               guard got.total == length else { throw URLError(.badServerResponse) }
               return got.data

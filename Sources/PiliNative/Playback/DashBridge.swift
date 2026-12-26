@@ -243,12 +243,22 @@ final class DashBridge: PictureTimingSource, @unchecked Sendable {
       return try await self.fetch(stream, ByteSpan(a, b), audio: audio)
     }
   }
+  private let acceleration = VODAcceleration()
   private var listenPrefix: ListenPrefix?
   private func fetch(_ stream: DashStream, _ span: ByteSpan, audio: Bool) async throws -> Data {
     if let local { return try await local.read(span, audio: audio) }
     guard let ref, let transport else { throw URLError(.unsupportedURL) }
     var last: Error = URLError(.cannotConnectToHost)
-    for url in stream.routes(audio: audio) {
+    let urls = stream.routes(audio: audio)
+    if !audio, VODAcceleration.enabled,
+      !urls.contains(where: { span.lower < Int64(prefixes[$0]?.count ?? 0) }) {
+      try await authorize()
+      if let data = try await acceleration.video(span.lower, span.upper, urls: urls, reference: ref, transport: transport) {
+        try await authorize()
+        return data
+      }
+    }
+    for url in urls {
       try Task.checkCancellation()
       try await authorize()
       do {
