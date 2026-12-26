@@ -19,6 +19,7 @@ struct SpeedSettings: View {
   @AppStorage(SpeedPresets.key) private var data = Data()
   @AppStorage("play.rate") private var normal = 1.0
   @AppStorage("player.holdSpeed") private var hold = 3.0
+  @AppStorage(PlayerHold.lockKey) private var holdLock = 0
   @AppStorage("player.doubleSpeed") private var automatic = false
   @State private var adding = false
   @State private var draft = ""
@@ -32,8 +33,13 @@ struct SpeedSettings: View {
         LabeledContent("默认倍速", value: normal.formatted() + "×")
         if !automatic { LabeledContent("默认长按倍速", value: hold.formatted() + "×") }
         Toggle("长按时使用当前倍速的两倍", isOn: $automatic).settingAnchor("SpeedSettings/长按时使用当前倍速的两倍")
+        Picker("长按倍速锁定", selection: $holdLock) {
+          Text("关闭").tag(PlayerHold.Lock.off.rawValue)
+          Text("按住后上滑").tag(PlayerHold.Lock.swipeUp.rawValue)
+          Text("按住后拖到底部").tag(PlayerHold.Lock.dragToBottom.rawValue)
+        }.settingAnchor("SpeedSettings/长按倍速锁定")
       } footer: {
-        Text("在下方列表点按某个倍速，可设为默认或长按倍速。")
+        Text("在下方列表点按某个倍速，可设为默认或长按倍速。锁定后松手继续倍速播放，点一下画面解锁；只对当前视频有效。")
       }
       Section("可选倍速") {
         ForEach(values, id: \.self) { speed in

@@ -63,7 +63,10 @@ private struct GestureCanvas:View{
   @AppStorage("player.seekStep") private var step = 10.0
   @AppStorage("player.slideRange") private var range = 90.0
   @AppStorage("player.holdSpeed") private var hold = 3.0
+  @AppStorage(PlayerHold.lockKey) private var holdLock = 0
   @State private var boost = false
+  /// 1.0.76: a held boost can be locked (swipe up, or drag to the bottom); a tap releases it.
+  @State private var boostLocked = false
   @State private var boostRate: Float?
   /// The double-tap jump just made, kept on screen a moment after it lands.
   @State private var echo: (time: Double, delta: Double)?
@@ -90,6 +93,7 @@ private struct GestureCanvas:View{
             }
           }
           .onTapGesture(count:1,coordinateSpace:.local){p in
+            if boostLocked { endBoost(); hint("已恢复原速"); return }
             if let inspector{let hadPick=inspector.pick != nil;inspector.select(p)
               if hadPick || inspector.pick != nil{viewportTouch?.lastBulletTap=ProcessInfo.processInfo.systemUptime}
             }
@@ -110,7 +114,7 @@ private struct GestureCanvas:View{
               }
             },
             onPressingChanged: { down in
-              if !down && boost {
+              if !down && boost && !boostLocked {
                 endBoost()
                 hint(nil)
               }
@@ -129,6 +133,11 @@ private struct GestureCanvas:View{
               // held never turns into a seek, as in the official client.
               if boost {
                 if start != nil || axis != nil { start = nil; axis = nil; scrub = nil; levelTracker = nil; level = nil }
+                if !boostLocked, let lock = PlayerHold.Lock(rawValue: holdLock), lock != .off,
+                  lock == .swipeUp ? v.translation.height < -48 : v.location.y > g.size.height - 36 {
+                  TouchFeedback.light()
+                  boostLocked = true
+                }
                 return
               }
               let dx = v.translation.width, dy = v.translation.height
@@ -218,7 +227,9 @@ private struct GestureCanvas:View{
           } else if let level {
             PlayerLevelHUD(symbol: level.symbol, percent: level.percent)
           } else if let boostRate {
-            PlayerRateHUD(rate: boostRate)
+            PlayerRateHUD(rate: boostRate, locked: boostLocked,
+              lockHint: boostLocked ? nil : PlayerHold.Lock(rawValue: holdLock).flatMap {
+                $0 == .swipeUp ? "上滑锁定" : $0 == .dragToBottom ? "拖到底部锁定" : nil })
           } else if let feedback {
             PlayerHUDCapsule {
               Text(feedback).font(.system(size: 14, weight: .medium))
@@ -273,6 +284,7 @@ private struct GestureCanvas:View{
   }
   private func endBoost() {
     boostRate = nil
+    boostLocked = false
     guard boost else { return }
     boost = false
     if boostedItem === model.player.playbackItem, model.player.rate != 0 { model.player.rate = model.rate }

@@ -21,6 +21,8 @@ struct PlayerChromeSlots {
   /// Shown only when the player is wide (>= 500 pt) or fullscreen, like the original's quality.
   var bottomWide: AnyView? = nil
   var underHeader: AnyView? = nil
+  /// The current chapter, after the title (1.0.62).
+  var chapter: AnyView? = nil
   var edgeLeading: AnyView? = nil
   var edgeTrailing: AnyView? = nil
   // The fullscreen chrome (FullscreenChrome.swift) reads these instead of the bars above.
