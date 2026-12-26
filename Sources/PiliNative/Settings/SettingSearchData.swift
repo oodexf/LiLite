@@ -17,6 +17,7 @@ AudioLevelSettings/音量均衡
 BadgePreferences/动态更新
 BadgePreferences/定时检查更新
 BadgePreferences/角标
+BadgePreferences/后台查询并通知
 BadgePreferences/计入消息未读数
 CaptionStylePanel/允许拖动字幕
 CaptionStylePanel/字重
@@ -73,6 +74,7 @@ DanmakuStylePanel/行高
 DanmakuStylePanel/账号屏蔽规则
 DecoderSettings/优先顺序
 DecoderSettings/使用硬件解码
+DecoderSettings/插帧
 DisplayPanel/屏幕最高刷新率
 DisplayPanel/强制 120Hz
 GallerySettings/保存时隐藏进度提示
@@ -207,6 +209,9 @@ RecommendationSettings/热门
 RecommendationSettings/输入 UID
 RecommendationSettings/首个推荐使用大卡片
 ReplyFilterPanel/主评论
+ReplyFilterPanel/屏蔽大肥鱼
+ReplyFilterPanel/用户名屏蔽
+ReplyFilterPanel/按等级屏蔽
 ReplyFilterPanel/从屏幕边缘滑动返回
 ReplyFilterPanel/屏蔽关键词或正则表达式
 ReplyFilterPanel/屏蔽只包含 @ 的评论

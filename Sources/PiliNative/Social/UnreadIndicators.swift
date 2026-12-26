@@ -93,8 +93,27 @@ struct BadgePreferences: View {
   @AppStorage("badge.messageMask") private var mask = UnreadTotals.allMask
   @AppStorage("badge.periodic") private var check = true
   @AppStorage("badge.minutes") private var minutes = 5
+  @State private var alerts = MessageAlerts.enabled
+  @State private var alertsBusy = false
+  @State private var alertsIssue: String?
   var body: some View {
     Form {
+      Section {
+        Toggle("后台查询并通知", isOn: Binding(get: { alerts }, set: { value in
+          alertsBusy = true
+          alertsIssue = nil
+          Task {
+            do { try await MessageAlerts.setEnabled(value) } catch { alertsIssue = error.localizedDescription }
+            alerts = MessageAlerts.enabled
+            alertsBusy = false
+          }
+        })).disabled(alertsBusy).settingAnchor("BadgePreferences/后台查询并通知")
+        if let alertsIssue { Text(alertsIssue).font(.footnote).foregroundStyle(.red) }
+      } header: {
+        Text("消息通知")
+      } footer: {
+        Text("系统安排后台刷新时直接向哔哩哔哩查询当前账号的未读消息，有新消息时发本地通知，不经过任何第三方服务器。为了锁屏时也能查询，当前账号的 SESSDATA 会在钥匙串里单独存一份（仅本机、解锁过一次后可读），关闭、切换账号或退出登录时删除。查询时间由系统决定，可能延迟。")
+      }
       Section("角标") {
         picker("动态", value: $dyn)
         picker("消息", value: $msg)

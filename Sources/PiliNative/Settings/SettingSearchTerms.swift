@@ -154,6 +154,11 @@ ThemePicker/跟随系统强调色		appearance.systemTint	false
 TypographyPanel/字号	textScale
 TypographyPanel/字重	appFontWeightV2
 VODLineSettings/进入时测速	cdnSpeedTest CDN 测速 测速通过模拟加载视频实现，注意流量消耗，结果仅供参考	vod.speedTest	true
+ReplyFilterPanel/按等级屏蔽	等级 Lv 屏蔽 小号 新号 评论过滤
+ReplyFilterPanel/用户名屏蔽	用户名 昵称 正则 屏蔽 评论过滤
+ReplyFilterPanel/屏蔽大肥鱼	大肥鱼 AI 机器人 召唤 鲸鱼娘 屏蔽 评论过滤
+DecoderSettings/插帧	插帧 补帧 流畅 高刷新率 interpolation	play.mpv.interpolation	false
+BadgePreferences/后台查询并通知	消息 通知 推送 后台 未读 提醒
 VODLineSettings/多线程加速	多线程 加速 分块 并发 下载慢 卡顿 节点	vod.acceleration	0
 VODLineSettings/自定义线路	自定义 CDN 线路 域名 镜像	vod.customHost	
 SettingsView/离线缓存优先最高码率	离线缓存 下载 最高码率 画质 AV1 HEVC 编码	offline.highestBitrate	false
