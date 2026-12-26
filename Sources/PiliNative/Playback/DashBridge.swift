@@ -249,7 +249,9 @@ final class DashBridge: PictureTimingSource, @unchecked Sendable {
     let horizon = MediaBufferPolicy.horizon(
       after: span.upper, end: end, bitsPerSecond: stream.bandwidth, seconds: seconds)
     return try await buffer.window.read(
-      lane: audio ? 1 : 0, from: span.lower, through: span.upper, endOfMedia: horizon
+      lane: audio ? 1 : 0, from: span.lower, through: span.upper, endOfMedia: horizon,
+      parallel: !audio && end != nil && local == nil && !VODAcceleration.enabled,
+      deferForecast: local == nil
     ) { a, b in
       if audio, let prefix = self.listenPrefix, a < prefix.packet.data.count,
         stream.routes(audio: true).first == prefix.url {
@@ -319,7 +321,28 @@ final class DashBridge: PictureTimingSource, @unchecked Sendable {
     guard let initRange = ByteSpan(stream.SegmentBase.Initialization),
       let indexes = ByteSpan(stream.SegmentBase.indexRange)
     else { throw SegmentIndex.Invalid.malformed }
-    let t = try await SegmentIndex.timeline(bytes(stream, indexes, audio: audio), beginning: indexes.lower)
+    let indexData: Data
+    // Most DASH tracks put the init box immediately before SIDX. Keep both in the
+    // normal window so HDR signalling and AVPlayer's map can reuse the same response.
+    if initRange.upper + 1 == indexes.lower, indexes.upper - initRange.lower < 128 * 1024,
+      !audio, [125, 126, 129].contains(stream.id)
+    {
+      do {
+        let prefix = try await bytes(stream, ByteSpan(initRange.lower, indexes.upper), audio: false)
+        indexData = Data(prefix.suffix(Int(indexes.count)))
+      } catch {
+        // A server refusing a combined range must not make optional metadata mandatory.
+        try Task.checkCancellation()
+        if error is CancellationError { throw error }
+        if let rateLimit { throw rateLimit }
+        if let status = error as? RangeHTTPStatus, status.isRateLimit { throw status }
+        try await authorize()
+        indexData = try await bytes(stream, indexes, audio: false)
+      }
+    } else {
+      indexData = try await bytes(stream, indexes, audio: audio)
+    }
+    let t = try SegmentIndex.timeline(indexData, beginning: indexes.lower)
     return .init(stream: stream, audio: audio, initial: initRange, fragments: t.segments, earliest: t.start)
   }
   var isProgressive: Bool { local?.remote != nil }

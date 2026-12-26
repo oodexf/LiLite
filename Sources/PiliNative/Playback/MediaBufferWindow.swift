@@ -13,7 +13,8 @@ actor MediaBufferWindow {
     }
   }
   private struct Waiter {
-    let id: UUID, lane: Int, wake: CheckedContinuation<Void, Error>
+    let id: UUID, lane: Int, first: Int64, last: Int64
+    let wake: CheckedContinuation<Data?, Error>
   }
   private var history: [Part] = [], forward: [Part] = [], busy = Set<Int>(), waiting: [Waiter] = []
   private var stopped = false, generation: UInt64 = 0, reducedUntil: TimeInterval = 0
@@ -49,17 +50,17 @@ actor MediaBufferWindow {
     guard let n = waiting.firstIndex(where: { $0.id == id }) else { return }
     waiting.remove(at: n).wake.resume(throwing: CancellationError())
   }
-  private func acquire(_ lane: Int) async throws {
+  private func acquire(_ lane: Int, first: Int64, last: Int64) async throws -> Data? {
     try Task.checkCancellation()
     guard !stopped else { throw CancellationError() }
-    if busy.insert(lane).inserted { return }
+    if busy.insert(lane).inserted { return nil }
     let id = UUID()
-    try await withTaskCancellationHandler {
-      try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { (c: CheckedContinuation<Data?, Error>) in
         if Task.isCancelled || stopped {
           c.resume(throwing: CancellationError())
         } else {
-          waiting.append(.init(id: id, lane: lane, wake: c))
+          waiting.append(.init(id: id, lane: lane, first: first, last: last, wake: c))
         }
       }
     } onCancel: {
@@ -68,7 +69,7 @@ actor MediaBufferWindow {
   }
   private func release(_ lane: Int) {
     if let n = waiting.firstIndex(where: { $0.lane == lane }) {
-      waiting.remove(at: n).wake.resume()
+      waiting.remove(at: n).wake.resume(returning: nil)
     } else {
       busy.remove(lane)
     }
@@ -128,7 +129,7 @@ actor MediaBufferWindow {
   private func cancelForecast(_ lane: Int) {
     forecasts.removeValue(forKey: lane)?.task.cancel()
   }
-  private func forecast(_ lane: Int, from start: Int64, mediaEnd: Int64, fetch: @escaping Fetch) {
+  private func forecast(_ lane: Int, from start: Int64, mediaEnd: Int64, deferStart: Bool, fetch: @escaping Fetch) {
     let share = cap / max(1, lanes.count)
     guard !stopped, share > 0, start <= mediaEnd,
       ProcessInfo.processInfo.systemUptime >= reducedUntil
@@ -142,6 +143,11 @@ actor MediaBufferWindow {
     cancelForecast(lane)
     let id = UUID()
     let task = Task<Void, Never>(priority: .utility) { [weak self] in
+      // During HLS bursts the next real segment arrives within a few milliseconds.
+      // Give it priority before opening a speculative connection that it would cancel.
+      if deferStart {
+        do { try await Task.sleep(nanoseconds: 30_000_000) } catch { return }
+      }
       await self?.warm(lane, from: start, end: end, id: id, fetch: fetch)
     }
     forecasts[lane] = Forecast(id: id, start: start, end: end, task: task)
@@ -176,7 +182,8 @@ actor MediaBufferWindow {
   /// Inclusive request, caller-supplied final byte of this exact representation. Without a verified
   /// final byte (e.g. initial SIDX), fetch precisely what was requested, never speculate past EOF.
   func read(
-    lane: Int, from first: Int64, through last: Int64, endOfMedia: Int64?, fetch: @escaping Fetch
+    lane: Int, from first: Int64, through last: Int64, endOfMedia: Int64?,
+    parallel: Bool = false, deferForecast: Bool = false, fetch: @escaping Fetch
   )
     async throws -> Data
   {
@@ -184,7 +191,11 @@ actor MediaBufferWindow {
     guard first >= 0, last >= first, last < Int64.max, last - first < Int64(maxResponse),
       endOfMedia.map({ $0 >= last && $0 < Int64.max }) ?? true
     else { throw URLError(.badURL) }
-    try await acquire(lane)
+    if let shared = try await acquire(lane, first: first, last: last) {
+      try Task.checkCancellation()
+      guard !stopped else { throw CancellationError() }
+      return shared
+    }
     defer { release(lane) }
     lanes.insert(lane)
     let requestGeneration = generation
@@ -203,11 +214,23 @@ actor MediaBufferWindow {
       }
       // Foreground reads win over speculative requests, including after a seek.
       cancelForecast(lane)
-      let endDemand = cursor + min(end - cursor, 2 * 1024 * 1024)
+      let chunk: Int64 = 2 * 1024 * 1024
+      let endDemand = cursor + min(end - cursor, parallel ? 2 * chunk : chunk)
       let gen = generation
       // Release the bytes AVPlayer is waiting for as soon as they arrive. Read-ahead is a
       // separate cancellable request; even a tiny audio fragment must not wait for 512 KiB more.
-      let bytes = try await fetch(cursor, endDemand - 1)
+      let bytes: Data
+      if endDemand - cursor > chunk {
+        // Both ranges belong to this demand. Keep cancellation scoped to the reader and
+        // validate each half before joining, even if the second request finishes first.
+        let start = cursor, split = start + chunk
+        async let head = fetch(start, split - 1)
+        let tail = try await fetch(split, endDemand - 1)
+        guard tail.count == endDemand - split else { throw URLError(.networkConnectionLost) }
+        bytes = try await head + tail
+      } else {
+        bytes = try await fetch(cursor, endDemand - 1)
+      }
       try Task.checkCancellation()
       guard !stopped else { throw CancellationError() }
       guard bytes.count == Int(endDemand - cursor) else { throw URLError(.networkConnectionLost) }
@@ -219,8 +242,20 @@ actor MediaBufferWindow {
       }
       cursor = endDemand
     }
-    if let endOfMedia, end - first >= 4096, generation == requestGeneration {
-      forecast(lane, from: end, mediaEnd: endOfMedia, fetch: fetch)
+    // AVPlayer can request the same segment again while switching rates. Deliver the
+    // completed Data to those readers before releasing the lane, even when the segment
+    // exceeds the history budget. Failed or cancelled reads never satisfy other clients.
+    if generation == requestGeneration {
+      waiting.removeAll { waiter in
+        guard waiter.lane == lane, waiter.first == first, waiter.last == last else { return false }
+        waiter.wake.resume(returning: result)
+        return true
+      }
+    }
+    if let endOfMedia, end - first >= 4096, generation == requestGeneration,
+      !waiting.contains(where: { $0.lane == lane })
+    {
+      forecast(lane, from: end, mediaEnd: endOfMedia, deferStart: deferForecast, fetch: fetch)
     }
     return result
   }
