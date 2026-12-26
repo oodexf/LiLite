@@ -70,6 +70,17 @@ struct ProfileOverview: View {
             }
           }.padding(.horizontal, 16).padding(.vertical, 12)
         }
+        if Int64(uid) != nil {
+          Divider().padding(.horizontal, 16)
+          Button { navigate(.membership(uid)) } label: {
+            HStack(spacing: 8) {
+              Image(systemName: "crown.fill").foregroundStyle(.pink)
+              Text("大会员与钱包").foregroundStyle(.primary)
+              Spacer(minLength: 0)
+              Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }.font(.subheadline).padding(.horizontal, 16).padding(.vertical, 12).contentShape(Rectangle())
+          }.buttonStyle(.plain)
+        }
       }
       .background(Color(uiColor: .secondarySystemGroupedBackground),
         in: RoundedRectangle(cornerRadius: NativeGlass.panelRadius, style: .continuous))

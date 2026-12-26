@@ -63,6 +63,7 @@ struct ProfileView: View {
         case .downloads: DownloadsView()
         case .accountUses: AccountRolesPanel()
         case .login: QRLoginView()
+        case .membership(let uid): MembershipPanel(uid: uid)
         }
       }
       .confirmationDialog(
