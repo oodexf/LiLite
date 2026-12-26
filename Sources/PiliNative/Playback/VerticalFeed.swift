@@ -61,13 +61,35 @@ struct VerticalPreparation {
         let batch = try await BiliAPI.shared.recommendations(page, mobile: true, screen: MobileFeed.screenEdges())
         guard active, !Task.isCancelled else { return }
         page += 1
-        let fresh = batch.items.filter {
-          $0.isVertical == true && $0.recommendationOpensVideo != false && ArchiveNumber.av($0.bvid) != nil
-            && policy.allows($0, from: .mobileFeed) && seen.insert($0.bvid).inserted
+        let candidates = batch.items.filter {
+          $0.isVertical != false && $0.recommendationOpensVideo != false && ArchiveNumber.av($0.bvid) != nil
+            && policy.allows($0, from: .mobileFeed) && !seen.contains($0.bvid)
         }
+        // Only cards the feed labels 竖屏 say so up front; the rest need their dimensions, as
+        // the home grid looks them up (`FeedModel.resolveDimensions`).
+        let resolved = await Self.resolveDimensions(candidates)
+        guard active, !Task.isCancelled else { return }
+        let fresh = resolved.filter { $0.isVertical == true && seen.insert($0.bvid).inserted }
         if !fresh.isEmpty { videos += fresh; error = nil; break }
       }
     } catch { if active && !Task.isCancelled { self.error = error.localizedDescription } }
+  }
+
+  nonisolated private static func resolveDimensions(_ videos: [Video]) async -> [Video] {
+    await withTaskGroup(of: (Int, VideoDimensions?).self) { group in
+      for (i, v) in videos.enumerated() where v.isVertical == nil {
+        group.addTask {
+          let size = await FeedDimensions.shared.lookup(bvid: v.bvid, cid: v.cid) {
+            try await BiliAPI.shared.read("/x/player/pagelist", ["bvid": v.bvid],
+              as: [VideoDimensions.Page].self)
+          }
+          return (i, size)
+        }
+      }
+      var out = videos
+      for await (i, size) in group { if let size { out[i].dimension = size } }
+      return out
+    }
   }
 
   func select(_ position: Int) async {
