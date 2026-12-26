@@ -30,6 +30,7 @@ struct SystemMediaTitle {
   private let skipSeconds = 15
   private var handoff: PlaybackHandoff?
   private var activity: NSUserActivity?
+  private var handoffCheck: Task<Void, Never>?
   private var rateObservation: AnyCancellable?
   private var defaultsObservation: NSObjectProtocol?
   private var timer: Any?, targets: [(MPRemoteCommand, Any)] = []
@@ -215,7 +216,22 @@ struct SystemMediaTitle {
   }
   func publish() {
     guard ownsSession, enabled, let player else { return }
-    if let url = handoff?.url(player.currentTime().seconds), activity?.webpageURL != url {
+    updateHandoff(player.currentTime().seconds)
+    publishMetadata(player)
+  }
+  private func updateHandoff(_ seconds: Double) {
+    guard let url = handoff?.url(seconds), handoffCheck == nil else { return }
+    let token = commands
+    handoffCheck = Task { [weak self] in
+      let owner = try? await AccountJar.shared.current(.role(.heartbeat))?.id
+      guard let self, self.commands == token, self.ownsSession else { return }
+      self.handoffCheck = nil
+      guard owner != nil else {
+        self.activity?.invalidate()
+        self.activity = nil
+        return
+      }
+      guard self.activity?.webpageURL != url else { return }
       let a = activity ?? NSUserActivity(activityType: PlaybackHandoff.type)
       a.title = title.title
       a.webpageURL = url
@@ -225,6 +241,8 @@ struct SystemMediaTitle {
       if activity == nil { activity = a; a.becomeCurrent() }
       a.needsSave = true
     }
+  }
+  private func publishMetadata(_ player: any PlaybackEngine) {
     var info: [String: Any] = [
       MPMediaItemPropertyTitle: title.title,
       MPNowPlayingInfoPropertyIsLiveStream: title.live,
@@ -243,6 +261,8 @@ struct SystemMediaTitle {
   }
   private func resign() {
     guard ownsSession else { return }
+    handoffCheck?.cancel()
+    handoffCheck = nil
     activity?.invalidate()
     activity = nil
     Self.current = nil
