@@ -19,3 +19,6 @@ int pili_mpv_create_software_renderer(mpv_handle *mpv, mpv_render_context **cont
 int pili_mpv_render_software(mpv_render_context *context, void *pixels, int width, int height, size_t stride);
 void pili_mpv_skip_render(mpv_render_context *context);
 int pili_mpv_rebind_video(mpv_handle *mpv, const char *hardware, int enabled, double position);
+
+#include <CoreVideo/CoreVideo.h>
+CVPixelBufferRef pili_mpv_render_sample(mpv_render_context *context, int fbo, int width, int height) CF_RETURNS_RETAINED;

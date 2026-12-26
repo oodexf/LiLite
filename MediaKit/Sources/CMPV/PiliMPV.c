@@ -100,3 +100,12 @@ int pili_mpv_rebind_video(mpv_handle *mpv, const char *hardware, int enabled, do
     const char *args[] = {"seek", target, "absolute+exact", NULL};
     return mpv_command(mpv, args);
 }
+
+extern void pili_mpv_ambient_slot(CVPixelBufferRef *slot);
+CVPixelBufferRef pili_mpv_render_sample(mpv_render_context *context, int fbo, int width, int height) {
+    CVPixelBufferRef sample = NULL;
+    pili_mpv_ambient_slot(&sample);
+    render_gl(context, fbo, width, height, 1);
+    pili_mpv_ambient_slot(NULL);
+    return sample;
+}
