@@ -7,6 +7,8 @@ struct ListenMetadata: View {
   @ObservedObject var catalog: ListenerCatalog
   /// The page's transport, shown between the title block and the actions.
   var transport: AnyView? = nil
+  /// A wide window: artwork, title and transport on the left, the rest beside them (1.0.73).
+  var wide = false
   @State private var expanded = false
   @EnvironmentObject private var accounts: AccountContext
   @Environment(\.openURL) private var openURL
@@ -29,48 +31,16 @@ struct ListenMetadata: View {
   }
   private var ridType: Int { track.songID == nil ? 2 : 12 }
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      if let url = httpsURL(record?.arc.cover ?? track.cover) {
-        GalleryLink([.init(url)], index: 0) {
-          Rectangle().fill(.quaternary).aspectRatio(16 / 10, contentMode: .fit)
-            .overlay { SiteThumbnail(url: url) { $0.resizable().scaledToFill() } placeholder: { Color.clear } }
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .shadow(color: .black.opacity(0.18), radius: 16, y: 8)
-        }.buttonStyle(.plain)
-      }
-      VStack(alignment: .leading, spacing: 6) {
-        Text(title).font(.title3.weight(.bold)).lineLimit(2).textSelection(.enabled)
-        HStack(spacing: 8) {
-          if let mid = (record?.owner.mid ?? track.ownerID), mid > 0 {
-            LazyLink {
-              CreatorSpace(mid: mid, name: track.artist).onAppear { queue.pause() }
-            } label: {
-              HStack(spacing: 4) {
-                Text(track.artist.isEmpty ? "UP 主" : track.artist)
-                Image(systemName: "chevron.right").font(.caption2.weight(.bold))
-              }.font(.subheadline).foregroundStyle(.secondary)
-            }.buttonStyle(.plain)
-          } else if !track.artist.isEmpty {
-            Text(track.artist).font(.subheadline).foregroundStyle(.secondary)
-          }
-          Spacer(minLength: 0)
-          if let r = record {
-            Text(MediaStats.line(views: Int(r.stat.view), extra: [r.arc.publish > 0 ? MediaStats.published(Int64(r.arc.publish)) : nil]))
-              .font(.caption).foregroundStyle(.secondary)
-          }
+    Group {
+      if wide {
+        HStack(alignment: .top, spacing: 36) {
+          VStack(alignment: .leading, spacing: 16) { top }.frame(maxWidth: 440)
+          VStack(alignment: .leading, spacing: 16) { details }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
         }
+      } else {
+        VStack(alignment: .leading, spacing: 16) { top; details }
       }
-      if let transport { transport }
-      if let oid = track.objectID { actions(oid) }
-      if let desc = record.flatMap({ $0.arc.desc.isEmpty ? nil : $0.arc.desc }) ?? song?.intro,
-        !desc.isEmpty
-      {
-        Text(desc).font(.subheadline).foregroundStyle(.secondary).lineLimit(expanded ? nil : 3)
-          .textSelection(.enabled)
-          .onTapGesture { withAnimation(.snappy) { expanded.toggle() } }
-      }
-      extras
-      if let issue { Text(issue).font(.caption).foregroundStyle(.secondary) }
     }.mediaMomentSheet($sharing)
       .task(id: track.songID) {
         song = nil
@@ -82,6 +52,62 @@ struct ListenMetadata: View {
           }
         }
       }
+      .modifier(MetadataSheets(view: self))
+  }
+  /// The cover leads the page, as in a music player: square for songs, the video's own shape
+  /// otherwise.
+  @ViewBuilder private var top: some View {
+    if let url = httpsURL(record?.arc.cover ?? track.cover) {
+      GalleryLink([.init(url)], index: 0) {
+        Rectangle().fill(.quaternary).aspectRatio(track.songID == nil ? 16 / 10 : 1, contentMode: .fit)
+          .overlay { SiteThumbnail(url: url) { $0.resizable().scaledToFill() } placeholder: { Color.clear } }
+          .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+          .shadow(color: .black.opacity(0.3), radius: 24, y: 12)
+      }.buttonStyle(.plain)
+    }
+    VStack(alignment: .leading, spacing: 6) {
+      Text(title).font(.title3.weight(.bold)).lineLimit(2).textSelection(.enabled)
+      HStack(spacing: 8) {
+        if let mid = (record?.owner.mid ?? track.ownerID), mid > 0 {
+          LazyLink {
+            CreatorSpace(mid: mid, name: track.artist).onAppear { queue.pause() }
+          } label: {
+            HStack(spacing: 4) {
+              Text(track.artist.isEmpty ? "UP 主" : track.artist)
+              Image(systemName: "chevron.right").font(.caption2.weight(.bold))
+            }.font(.subheadline).foregroundStyle(.secondary)
+          }.buttonStyle(.plain)
+        } else if !track.artist.isEmpty {
+          Text(track.artist).font(.subheadline).foregroundStyle(.secondary)
+        }
+        Spacer(minLength: 0)
+        if let r = record {
+          Text(MediaStats.line(views: Int(r.stat.view), extra: [r.arc.publish > 0 ? MediaStats.published(Int64(r.arc.publish)) : nil]))
+            .font(.caption).foregroundStyle(.secondary)
+        }
+      }
+    }
+    if let transport { transport }
+  }
+  @ViewBuilder private var details: some View {
+    if let oid = track.objectID { actions(oid) }
+    if let desc = record.flatMap({ $0.arc.desc.isEmpty ? nil : $0.arc.desc }) ?? song?.intro,
+      !desc.isEmpty
+    {
+      Text(desc).font(.subheadline).foregroundStyle(.secondary).lineLimit(expanded ? nil : 3)
+        .textSelection(.enabled)
+        .onTapGesture { withAnimation(.snappy) { expanded.toggle() } }
+    }
+    extras
+    if let issue { Text(issue).font(.caption).foregroundStyle(.secondary) }
+  }
+  /// The sheets and dialogs, apart from `body` for the type checker.
+  private struct MetadataSheets: ViewModifier {
+    let view: ListenMetadata
+    func body(content: Content) -> some View { view.sheets(content) }
+  }
+  fileprivate func sheets(_ content: some View) -> some View {
+    content
       .piliSheet(
         isPresented: $showFolders,
         onDismiss: { if queue.current?.bvid == track.bvid { Task { await catalog.load(.first) } } }
