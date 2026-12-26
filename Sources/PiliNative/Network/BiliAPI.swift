@@ -161,6 +161,9 @@ actor BiliAPI {
     req.setValue(
       "application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
     req.setValue(user.header(for: targetURL), forHTTPHeaderField: "Cookie")
+    if service == .main && path == "/x/v2/reply/add" {
+      req.setValue(user.device, forHTTPHeaderField: "buvid")
+    }
     req.setValue(agent, forHTTPHeaderField: "User-Agent")
     req.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
     let allowed = CharacterSet(
