@@ -34,15 +34,18 @@ struct RegionResolverSettings: Equatable {
     c.path += "pgc/player/web/playurl"
     return c.url
   }
+  private static let decoded = DecodedSettingCache<Self>()
   static func current(_ d: UserDefaults = .standard) -> Self {
-    guard let data = d.data(forKey: key), let r = try? JSONDecoder().decode(Record.self, from: data) else { return Self() }
-    var s = Self()
-    s.enabled = r.enabled
-    s.selected = r.selected
-    s.hk = r.hk
-    s.tw = r.tw
-    s.consentOwner = s.endpoint == nil ? nil : r.consentOwner
-    return s
+    decoded.value(for: d.data(forKey: key) ?? Data()) { data in
+      guard !data.isEmpty, let r = try? JSONDecoder().decode(Record.self, from: data) else { return Self() }
+      var s = Self()
+      s.enabled = r.enabled
+      s.selected = r.selected
+      s.hk = r.hk
+      s.tw = r.tw
+      s.consentOwner = s.endpoint == nil ? nil : r.consentOwner
+      return s
+    }
   }
   private func write(_ d: UserDefaults, consent: String?) throws {
     for value in [hk, tw] where !value.isEmpty { _ = try Self.base(value) }

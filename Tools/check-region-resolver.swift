@@ -37,6 +37,15 @@ func httpsURL(_ raw: String) -> URL? { URL(string: raw) }
     s = .current(d)
     let results = try [key(s), key(s, owner: "8"), key(s, anonymous: true), key(s, owner: "")]
     precondition(results == [sample, nil, nil, nil])
+    precondition(Settings.current(d) == s)
+    let saved = d.data(forKey: Settings.key)
+    d.set(Data("bad".utf8), forKey: Settings.key)
+    precondition(Settings.current(d) == Settings())
+    d.set(saved, forKey: Settings.key)
+    precondition(Settings.current(d) == s)
+    d.removeObject(forKey: Settings.key)
+    precondition(Settings.current(d) == Settings())
+    d.set(saved, forKey: Settings.key)
     let stale = s
     s.selected = .tw
     try s.save(d)
