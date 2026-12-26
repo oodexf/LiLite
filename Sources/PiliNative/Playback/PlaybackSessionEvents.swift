@@ -56,7 +56,15 @@ import UIKit
 }
 
 @MainActor final class VideoInterruptionRecovery {
+  private let mpvPlayers = NSHashTable<MPVPlayer>.weakObjects()
+  func pauseForListening() {
+    clear()
+    VideoScenePause.shared.resetAll()
+    for player in registered.allObjects where player.currentItem != nil { player.pause() }
+    for player in mpvPlayers.allObjects where player.currentItem != nil { player.pause() }
+  }
   func register(_ engine: any PlaybackEngine) {
+    if let mpv = engine as? MPVPlayer { mpvPlayers.add(mpv) }
     if let player = engine as? AVPlayer { register(player) }
   }
   func clear(_ engine: any PlaybackEngine) {

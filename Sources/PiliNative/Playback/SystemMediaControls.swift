@@ -26,6 +26,8 @@ struct SystemMediaTitle {
   private var title = SystemMediaTitle(title: "")
   private var play: (() -> Void)?, pause: (() -> Void)?, seek: ((Double) -> Void)?
   private var next: (() -> Void)?, previous: (() -> Void)?
+  private var like: (() -> Void)?
+  private var skipSeconds = 10
   private var rateObservation: AnyCancellable?
   private var defaultsObservation: NSObjectProtocol?
   private var timer: Any?, targets: [(MPRemoteCommand, Any)] = []
@@ -45,7 +47,8 @@ struct SystemMediaTitle {
   func bind(
     _ player: any PlaybackEngine, title: SystemMediaTitle, video: Bool = true,
     play: (() -> Void)? = nil, pause: (() -> Void)? = nil,
-    seek: ((Double) -> Void)? = nil, next: (() -> Void)? = nil, previous: (() -> Void)? = nil
+    seek: ((Double) -> Void)? = nil, next: (() -> Void)? = nil, previous: (() -> Void)? = nil,
+    like: (() -> Void)? = nil
   ) {
     let held = ownsSession && self.player === player
     close(reselect: !held)
@@ -62,6 +65,8 @@ struct SystemMediaTitle {
       })
     self.next = next
     self.previous = previous
+    self.like = like
+    skipSeconds = video ? 10 : 15
     let token = stamp
     enabled = temporaryEnabled ?? (UserDefaults.standard.object(forKey: Self.key) as? Bool ?? true)
     if held && enabled { adopt() }
@@ -175,10 +180,12 @@ struct SystemMediaTitle {
     }
     action(c.nextTrackCommand, enabled: next != nil) { $0.next?() }
     action(c.previousTrackCommand, enabled: previous != nil) { $0.previous?() }
-    c.skipForwardCommand.preferredIntervals = [10]
-    c.skipBackwardCommand.preferredIntervals = [10]
-    action(c.skipForwardCommand, enabled: seek != nil) { $0.move(10) }
-    action(c.skipBackwardCommand, enabled: seek != nil) { $0.move(-10) }
+    action(c.likeCommand, enabled: like != nil) { $0.like?() }
+    let interval = NSNumber(value: skipSeconds)
+    c.skipForwardCommand.preferredIntervals = [interval]
+    c.skipBackwardCommand.preferredIntervals = [interval]
+    action(c.skipForwardCommand, enabled: seek != nil) { $0.move(Double($0.skipSeconds)) }
+    action(c.skipBackwardCommand, enabled: seek != nil) { $0.move(-Double($0.skipSeconds)) }
     c.changePlaybackPositionCommand.isEnabled = seek != nil
     if seek != nil {
       let cmd = c.changePlaybackPositionCommand
@@ -255,6 +262,7 @@ struct SystemMediaTitle {
     seek = nil
     next = nil
     previous = nil
+    like = nil
     if wasCurrent && reselect { Self.restorePrevious() }
   }
 }

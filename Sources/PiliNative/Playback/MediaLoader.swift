@@ -11,7 +11,9 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sen
   private let client: MediaClientChoice
   private var active: [ObjectIdentifier: Task<Void, Never>] = [:]
   private var total: Int64?, contentType: String?, stopped = false
-  init(url: URL, reference: URL, audioOnly: Bool = false,authorize:(@Sendable() async throws -> Void)?=nil) {
+  private let prefix: RangeTransport.Response?
+  init(url: URL, reference: URL, audioOnly: Bool = false, prefix: ListenPrefix? = nil, authorize:(@Sendable() async throws -> Void)?=nil) {
+    self.prefix = prefix?.url == url ? prefix?.packet : nil
     self.authorize=authorize
     self.url = url
     self.client = MediaClientChoice(url)
@@ -48,6 +50,16 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sen
   private func response(_ from: Int64, _ to: Int64, limit: Int, acceptsShortResource: Bool = false)
     async throws -> RangeTransport.Response
   {
+    if let prefix, from >= 0, from < prefix.data.count {
+      let stop = min(to + 1, Int64(prefix.data.count))
+      var bytes = prefix.data.subdata(in: Int(from)..<Int(stop))
+      if stop <= to && stop < prefix.total {
+        let tail = try await response(stop, to, limit: Int(to - stop + 1))
+        guard tail.total == prefix.total else { throw URLError(.badServerResponse) }
+        bytes.append(tail.data)
+      }
+      return .init(data: bytes, total: prefix.total, mimeType: prefix.mimeType)
+    }
     let identity = client.current
     do {
       return try await transport.response(
