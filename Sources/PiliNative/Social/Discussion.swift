@@ -319,6 +319,17 @@ struct Discussion: View {
   @State private var loadedForWriting = false
   @State private var hidden = Set<Int64>()
   @State private var reported: Reply?
+  /// Reloads the list when the order, filters or viewer change.
+  private var listIdentity: String {
+    let viewer = accounts.state.active ?? ""
+    let heartbeat = accounts.state.owner(.role(.heartbeat)) ?? ""
+    return [String(simple), String(sort), String(revision), String(replySettings.hashValue), viewer, heartbeat]
+      .joined(separator: ":")
+  }
+  /// A guest tapped 回复 or 踩.
+  @State private var askLogin = false
+  /// A guest chose 在本机屏蔽此用户 from ⋮.
+  @State private var muting: Int64?
   @State private var pictures = [ReplyComposePhoto]()
   @StateObject private var sessions = ReplyComposeSession()
   @Environment(\.replyOpenLink) private var playerOpenLink
@@ -471,7 +482,7 @@ struct Discussion: View {
           loadedForWriting = false
         }
       } label: {
-        Label(sort == 3 ? "按热度" : "按时间", systemImage: "arrow.up.arrow.down")
+        Label(sort == 3 ? "按热度" : "按时间", systemImage: "line.3.horizontal")
           .font(.footnote).contentTransition(.numericText())
       }
       .buttonStyle(.plain).foregroundStyle(.secondary)
@@ -488,11 +499,12 @@ struct Discussion: View {
           ? " " + subject.count.formatted(.number.notation(.compactName)) : "")
       }
       // The original names the order on the left ("最热评论") and toggles it on the right.
-      return sortable ? (root == nil ? (sort == 3 ? "最热评论" : "最新评论") : "回复") : nil
+      return sortable ? (root == nil ? (sort == 3 ? "热门评论" : "最新评论") : "回复") : nil
     }()
     if (heading != nil || sortable) && !threadHeaderInRow {
       HStack(spacing: 8) {
-        if let heading { Text(heading).font(.subheadline.weight(.semibold)) }
+        // The official heading: quiet grey, not bold (2026-12 client).
+        if let heading { Text(heading).font(.subheadline).foregroundStyle(.secondary) }
         Spacer(minLength: 8)
         if sortable {
           Button {
@@ -504,10 +516,10 @@ struct Discussion: View {
               voteCard = nil
             }
           } label: {
-            Label(sort == 3 ? "最热" : "最新", systemImage: "arrow.up.arrow.down")
-              .font(.footnote.weight(.medium)).contentTransition(.numericText())
+            Label(sort == 3 ? "按热度" : "按时间", systemImage: "line.3.horizontal")
+              .font(.subheadline).contentTransition(.numericText())
           }.buttonStyle(.plain).foregroundStyle(.secondary)
-            .accessibilityLabel("评论排序：" + (sort == 3 ? "最热" : "最新"))
+            .accessibilityLabel("评论排序：" + (sort == 3 ? "按热度" : "按时间"))
         }
       }.padding(.horizontal, 16).padding(.vertical, 10)
     }
@@ -563,9 +575,7 @@ struct Discussion: View {
         try await load(cursor)
       } row: { (r: Reply) in
         replyRow(r)
-      }.id(
-        "\(simple):\(sort):\(revision):\(replySettings.hashValue):\(accounts.state.active ?? ""):\(accounts.state.owner(.role(.heartbeat)) ?? "")"
-      )
+      }.id(listIdentity)
       // The original slides the floating composer away while reading down and brings it
       // back on any scroll up (fab_mixin: UserScrollNotification, 100ms easeInOut).
       .piliOnScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
@@ -690,6 +700,9 @@ struct Discussion: View {
         Task { if let uid = removalOwner { await change(r, "del", "1", as: uid) } }
       }
     }
+    .modifier(GuestReplyPrompts(askLogin: $askLogin, muting: $muting,
+      login: { route = .link(.appPage(.login)) },
+      muted: { revision += 1 }, failed: { issue = $0 }))
     .alert(
       "评论",
       isPresented: Binding(get: { issue != nil && !writing }, set: { if !$0 { issue = nil } })
@@ -969,8 +982,8 @@ struct Discussion: View {
           ReplyAvatar(member: r.member, size: 36)
         }
       }.padding(.top, -2)
-      // The official row since upstream 1.0.50: name, with time and place under it; the comment
-      // at body size; then 赞、踩、分享、回复 in one row of the same icons.
+      // The official row (2026-12 client): name and level; the comment at body size; then time,
+      // place and 回复 on the left of the action row, 赞、踩 and ⋮ on its right.
       VStack(alignment: .leading, spacing: 0) {
         VStack(alignment: .leading, spacing: 2) {
           HStack(alignment: .center, spacing: 5) {
@@ -984,13 +997,12 @@ struct Discussion: View {
             if isOwner { replyTag("UP", tint: .pink) }
             Spacer(minLength: 4)
           }
-          replyMeta(r).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
         // The decoration card as the official client lays it over the author row: its 288 × 48
         // strip from the row's top-right (the avatar's top), the name clear of the art on its
         // right, and the head tall enough that the comment starts below the art.
         .padding(.trailing, r.member?.card != nil ? ReplyCardBadge.art + 6 : 0)
-        .frame(minHeight: r.member?.card != nil ? 38 : 0, alignment: .top)
+        .frame(minHeight: r.member?.card != nil ? 30 : 0, alignment: .top)
         .overlay(alignment: .topTrailing) {
           ReplyCardBadge(card: r.member?.card, overlay: true).offset(y: -2).allowsHitTesting(false)
         }
@@ -1010,8 +1022,8 @@ struct Discussion: View {
             }
           }
           ReplyPictures(items: r.content.pictures ?? [])
-        }.padding(.top, 6)
-        replyActions(r).padding(.top, 2)
+        }.padding(.top, 4)
+        replyActions(r).padding(.top, 4)
         if root == nil, !r.previews.isEmpty || (r.rcount ?? 0) > 0 {
           previewBox(r).padding(.top, 4)
         }
@@ -1061,13 +1073,11 @@ struct Discussion: View {
   }
   private func replyMeta(_ r: Reply) -> Text {
     var parts: [String] = []
-    if let d = r.ctime {
-      parts.append(Date(timeIntervalSince1970: d).formatted(.relative(presentation: .named)))
-    }
+    if let d = r.ctime { parts.append(ReplyTime.text(Date(timeIntervalSince1970: d))) }
     if !r.location.isEmpty { parts.append(r.location) }
     // "UP主觉得很赞" arrives as a card label in the action row, as in the original client.
     if r.likedByOwner, r.cardLabels.isEmpty { parts.append("UP 主觉得很赞") }
-    return Text(parts.joined(separator: "  "))
+    return Text(parts.joined(separator: " "))
   }
   /// Grey box with up to three replies, each a single two-line run "name: text", then the total.
   private func previewBox(_ r: Reply) -> some View {
@@ -1094,75 +1104,62 @@ struct Discussion: View {
         } label: {
           HStack(spacing: 2) {
             if r.repliedByOwner { Text("UP 主等人 ").foregroundStyle(.primary.opacity(0.85)) }
-            Text("共 \(total) 条回复").foregroundStyle(.secondary)
-            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-          }.font(.subheadline)
+            Text("共\(total)条回复")
+            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+          }.font(.subheadline).foregroundStyle(ReplyPalette.link)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).padding(.vertical, 8).contentShape(Rectangle())
         }.buttonStyle(.plain)
       }
     }
     .padding(.vertical, 3)
-    .background(Color(uiColor: .secondarySystemBackground),
-      in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    .background(ReplyPalette.previewBox, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
   }
   private func previewLine(_ child: Reply) -> some View {
     let annual = child.member?.vipStatus == 1 && child.member?.vipType == 2
     let name = Text(child.member?.uname ?? "用户").foregroundStyle(annual ? Color.pink : Color.secondary)
     let up = child.mid != nil && child.mid == subjectOwner ? Text(" UP").font(.caption2.weight(.bold)).foregroundStyle(.pink) : Text("")
     let pictures = (child.content.pictures?.count ?? 0) > 0 ? Text(" [图片]").foregroundStyle(.secondary) : Text("")
-    return (name + up + Text(": ") + Text(child.content.message).foregroundStyle(.primary.opacity(0.85)) + pictures)
+    // The official preview ends with "| 👍58" when the reply has likes.
+    let likes = (child.like ?? 0) > 0
+      ? Text("  |  ").foregroundStyle(.quaternary) + Text(Image(systemName: "hand.thumbsup")).foregroundStyle(.secondary)
+        + Text(" " + Int64(child.like ?? 0).formatted(.number.notation(.compactName))).foregroundStyle(.secondary)
+      : Text("")
+    return (name + up + Text(": ") + Text(child.content.message).foregroundStyle(.primary.opacity(0.85)) + pictures + likes)
       .font(.subheadline).lineSpacing(2).lineLimit(2).multilineTextAlignment(.leading)
   }
-  /// 赞、踩、分享、回复 in one row with the same line icons and wide hit areas (upstream 1.0.50,
-  /// 1.0.51, 1.0.76), then the card labels and thread links, then 更多 at the trailing edge.
+  /// The official action row (2026-12 client): time and place, then 回复, on the left; 赞 with
+  /// its count, 踩 and ⋮ on the right. Share and the rest live in ⋮. Guests see the same row;
+  /// 回复 and 踩 ask them to log in.
   @ViewBuilder private func replyActions(_ r: Reply) -> some View {
     let active = accounts.state.active
     HStack(spacing: 2) {
-      likeButton(r).frame(minWidth: 44, minHeight: 32, alignment: .leading).contentShape(Rectangle())
-      if let active {
-        let state = readAction(r, viewer: active)
-        let glyph = BiliIconShape(icon: state == 2 ? .dislikeFill : .dislike).frame(width: 17, height: 17)
-          .foregroundStyle(state == 2 ? Color.accentColor : Color.secondary)
-          .frame(width: 40, height: 32, alignment: .leading).contentShape(Rectangle())
-        if let state {
-          Button {
-            Task { await change(r, "hate", state == 2 ? "0" : "1", as: active) }
-          } label: { glyph }.buttonStyle(.plain).disabled(stagedAction.contains(r.id))
-            .accessibilityLabel(state == 2 ? "取消点踩" : "点踩")
-        } else {
-          // The list was read as someone else, so this viewer's state is unknown: ask, as 赞 does.
-          Menu {
-            Button("点踩", systemImage: "hand.thumbsdown") { Task { await change(r, "hate", "1", as: active) } }
-            Button("取消点踩", systemImage: "hand.thumbsdown.fill") { Task { await change(r, "hate", "0", as: active) } }
-          } label: { glyph }.disabled(stagedAction.contains(r.id)).accessibilityLabel("点踩")
-        }
-      }
-      Button { posterReply = r; route = .poster(r.id) } label: {
-        BiliIconShape(icon: .share).frame(width: 17, height: 17)
-          .frame(width: 40, height: 32, alignment: .leading).contentShape(Rectangle())
-      }.buttonStyle(.plain).accessibilityLabel("分享评论")
-      if let active {
-        Button { begin(r, owner: active) } label: {
-          Image(systemName: "bubble.left").font(.system(size: 15))
-            .frame(width: 40, height: 32, alignment: .leading).contentShape(Rectangle())
-        }.buttonStyle(.plain).disabled(inputDisabled).accessibilityLabel("回复")
-      }
+      replyMeta(r).lineLimit(1).layoutPriority(-1)
+      Button {
+        if let active { begin(r, owner: active) } else { askLogin = true }
+      } label: {
+        Text("回复").foregroundStyle(.primary.opacity(0.7))
+          .padding(.horizontal, 8).frame(minHeight: 32).contentShape(Rectangle())
+      }.buttonStyle(.plain).disabled(active != nil && inputDisabled).accessibilityLabel("回复")
       if !r.cardLabels.isEmpty {
         Text(r.cardLabels.joined(separator: "  ")).foregroundStyle(.tint).lineLimit(1)
-          .layoutPriority(-1)
+          .layoutPriority(-2)
       }
       if let p = r.parent, dialogue != nil, p != r.threadRoot {
         Button("跳转回复") { open(.thread(root: r.threadRoot, anchor: p)) }.buttonStyle(.plain)
-          .padding(.leading, 6)
+          .padding(.leading, 4)
       }
       if !simple, dialogue == nil, let d = r.dialogID, d != r.id, r.threadRoot != r.id {
         Button("查看对话") { open(.dialogue(root: r.threadRoot, id: d)) }.buttonStyle(.plain)
-          .padding(.leading, 6)
+          .padding(.leading, 4)
       }
-      Spacer(minLength: 0)
-      if let active {
-        Menu {
+      Spacer(minLength: 4)
+      likeButton(r).frame(minWidth: 44, minHeight: 32, alignment: .trailing).contentShape(Rectangle())
+        .padding(.trailing, 10)
+      dislikeButton(r, viewer: active)
+      Menu {
+        Button("分享评论", systemImage: "square.and.arrow.up") { posterReply = r; route = .poster(r.id) }
+        if let active {
           if let owner = subjectOwner, String(owner) == active, r.threadRoot == r.id,
             !r.otherPinned
           {
@@ -1185,15 +1182,39 @@ struct Discussion: View {
               removal = r
             }
           }
-        } label: {
-          Image(systemName: "ellipsis").rotationEffect(.degrees(90))
-            .frame(width: 28, height: 32).contentShape(Rectangle())
-        }.accessibilityLabel("更多操作")
-      } else if let mid = r.mid {
-        LocalMute(mid: mid) { revision += 1 }.labelStyle(.iconOnly)
-      }
+        } else if let mid = r.mid, mid > 0 {
+          Button("在本机屏蔽此用户", systemImage: "person.crop.circle.badge.minus", role: .destructive) {
+            muting = mid
+          }
+        }
+      } label: {
+        Image(systemName: "ellipsis").rotationEffect(.degrees(90))
+          .frame(width: 28, height: 32).contentShape(Rectangle())
+      }.accessibilityLabel("更多操作")
     }
     .font(.footnote).foregroundStyle(.secondary).frame(minHeight: 32)
+  }
+  @ViewBuilder private func dislikeButton(_ r: Reply, viewer active: String?) -> some View {
+    let state = active.flatMap { readAction(r, viewer: $0) }
+    let glyph = BiliIconShape(icon: state == 2 ? .dislikeFill : .dislike).frame(width: 17, height: 17)
+      .foregroundStyle(state == 2 ? Color.accentColor : Color.secondary)
+      .frame(width: 36, height: 32).contentShape(Rectangle())
+    if let active {
+      if let state {
+        Button {
+          Task { await change(r, "hate", state == 2 ? "0" : "1", as: active) }
+        } label: { glyph }.buttonStyle(.plain).disabled(stagedAction.contains(r.id))
+          .accessibilityLabel(state == 2 ? "取消点踩" : "点踩")
+      } else {
+        // The list was read as someone else, so this viewer's state is unknown: ask, as 赞 does.
+        Menu {
+          Button("点踩", systemImage: "hand.thumbsdown") { Task { await change(r, "hate", "1", as: active) } }
+          Button("取消点踩", systemImage: "hand.thumbsdown.fill") { Task { await change(r, "hate", "0", as: active) } }
+        } label: { glyph }.disabled(stagedAction.contains(r.id)).accessibilityLabel("点踩")
+      }
+    } else {
+      Button { askLogin = true } label: { glyph }.buttonStyle(.plain).accessibilityLabel("点踩")
+    }
   }
   @MainActor private func load(_ cursor: String?) async throws -> Page<Reply> {
     if simple || guestVideo {
@@ -1410,6 +1431,32 @@ struct Discussion: View {
 extension String { fileprivate var nonemptyReplyText: String? { isEmpty ? nil : self } }
 
 /// Under a thread's first floor: the original's 6pt band across the row, then the sort row.
+/// A guest's 回复 / 踩 (asks to log in) and 在本机屏蔽此用户 from ⋮.
+private struct GuestReplyPrompts: ViewModifier {
+  @Binding var askLogin: Bool
+  @Binding var muting: Int64?
+  let login: () -> Void, muted: () -> Void, failed: (String) -> Void
+  func body(content: Content) -> some View {
+    content
+      .alert("登录后才能回复和点踩", isPresented: $askLogin) {
+        Button("去登录", action: login)
+        Button("取消", role: .cancel) {}
+      }
+      .confirmationDialog(
+        "在本机屏蔽此用户？", isPresented: Binding(get: { muting != nil }, set: { if !$0 { muting = nil } }),
+        titleVisibility: .visible, presenting: muting
+      ) { mid in
+        Button("屏蔽", role: .destructive) {
+          do {
+            var rules = RecommendationRules.current()
+            rules.blockedCreators.insert(mid)
+            try rules.save()
+            muted()
+          } catch { failed(error.localizedDescription) }
+        }
+      }
+  }
+}
 private struct ThreadFirstFloor: ViewModifier {
   let isFirst: Bool
   let sortRow: AnyView
@@ -1417,7 +1464,7 @@ private struct ThreadFirstFloor: ViewModifier {
     if isFirst {
       VStack(alignment: .leading, spacing: 0) {
         content
-        Rectangle().fill(Color(uiColor: .secondarySystemBackground)).frame(height: 6)
+        Rectangle().fill(Color(uiColor: .secondarySystemBackground)).frame(height: 8)
           .padding(.horizontal, -20).padding(.top, 8)
         sortRow
       }

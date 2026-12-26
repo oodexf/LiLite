@@ -53,7 +53,18 @@ struct ReplyAuthor: Decodable {
       pendant: p?["image"] as? String, vipStatus: number(v?["status"] ?? v?["vipStatus"]) ?? 0,
       vipType: number(v?["type"] ?? v?["vipType"]) ?? 0, card: card)
   }
-  enum Keys: String, CodingKey { case uname, avatar, official_verify, pendant, vip }
+  enum Keys: String, CodingKey {
+    case uname, avatar, official_verify, pendant, vip, level_info, is_senior_member
+    case user_sailing, user_sailing_v2
+  }
+  private enum LevelKeys: String, CodingKey { case current_level }
+  private enum SailingKeys: String, CodingKey { case cardbg, card_bg }
+  /// The web reply API's decoration card: `user_sailing_v2.card_bg` (or the older
+  /// `user_sailing.cardbg`), `{image, fan: {num_str, num_prefix, color}}`.
+  private struct WebCard: Decodable {
+    struct Fan: Decodable { let num_str: String?, num_desc: String?, num_prefix: String?, color: String? }
+    let image: String?, fan: Fan?
+  }
   private enum Pendant: String, CodingKey { case image }
   private enum VIP: String, CodingKey { case type, status, vipType, vipStatus }
   init(from decoder: Decoder) throws {
@@ -72,6 +83,20 @@ struct ReplyAuthor: Decodable {
       avatar: try? c.decode(String.self, forKey: .avatar),
       badge: try? c.decode(Badge.self, forKey: .official_verify),
       pendant: try? p?.decode(String.self, forKey: .image), vipStatus: value(.status, .vipStatus),
-      vipType: value(.type, .vipType), card: nil)
+      vipType: value(.type, .vipType), card: Self.webCard(c))
+    // Guests read comments from the web API (#58), whose rows carry these too.
+    level = (try? c.nestedContainer(keyedBy: LevelKeys.self, forKey: .level_info))
+      .flatMap { try? $0.decode(Int.self, forKey: .current_level) }
+    senior = (try? c.decode(Int.self, forKey: .is_senior_member)) == 1
+  }
+  private static func webCard(_ c: KeyedDecodingContainer<Keys>) -> Card? {
+    for key in [Keys.user_sailing_v2, .user_sailing] {
+      guard let s = try? c.nestedContainer(keyedBy: SailingKeys.self, forKey: key),
+        let raw = (try? s.decode(WebCard.self, forKey: .card_bg)) ?? (try? s.decode(WebCard.self, forKey: .cardbg)),
+        let image = raw.image, !image.isEmpty else { continue }
+      return Card(image: image, number: raw.fan?.num_str ?? raw.fan?.num_desc ?? "",
+        prefix: raw.fan?.num_prefix ?? "", color: raw.fan?.color ?? "")
+    }
+    return nil
   }
 }

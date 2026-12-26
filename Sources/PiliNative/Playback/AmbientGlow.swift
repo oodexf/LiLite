@@ -45,7 +45,7 @@ import SwiftUI
     light = nil
   }
 
-  private static let context = CIContext(options: [
+  nonisolated private static let context = CIContext(options: [
     .workingColorSpace: AmbientPixels.linear, .workingFormat: CIFormat.RGBAh, .cacheIntermediates: false,
   ])
   /// Blur at the frame's own size (a few pixels there is a wide glow on screen), in extended
@@ -86,7 +86,7 @@ struct AmbientLightLayer: View {
           .transition(.opacity)
       }
     }
-    .opacity(scheme == .dark ? 0.6 : 0.42)
+    .opacity(0.6)
     .allowsHitTesting(false)
     .accessibilityHidden(true)
   }
@@ -106,13 +106,15 @@ struct AmbientBox: Equatable {
 }
 
 /// The light under the player: the picture's bottom edge mirrored downwards, fading out over
-/// `reach` points into the page background.
+/// `reach` points into the page background. Dark mode only: over a white page a dark picture
+/// only greys the comments (as YouTube keeps its ambient mode to the dark theme).
 struct AmbientReflection: View {
   let light: AmbientGlow.Light?
   let pictureHeight: CGFloat
   var reach: CGFloat = 200
+  @Environment(\.colorScheme) private var scheme
   var body: some View {
-    if light != nil {
+    if light != nil, scheme == .dark {
       AmbientLightLayer(light: light)
         .frame(height: max(1, pictureHeight))
         .scaleEffect(x: 1, y: -1)

@@ -351,7 +351,7 @@ struct PlaybackPanels<Surface: View, Info: View, Replies: View>: View {
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-      .background(Color(uiColor: .systemBackground))
+      .background(ReplyPalette.page)
       .overlay { ReplyPanelStack(items: $replyPanels) }
     }
   }
@@ -365,7 +365,7 @@ struct PlaybackPanels<Surface: View, Info: View, Replies: View>: View {
         pager(tabs: p.tabs, selected: p.selected, list: p.list)
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-      .background(Color(uiColor: .systemBackground))
+      .background(ReplyPalette.page)
       .overlay { ReplyPanelStack(items: $replyPanels) }
     }
   }
@@ -381,7 +381,7 @@ struct PlaybackPanels<Surface: View, Info: View, Replies: View>: View {
           // Continues the light from the tab bar's top edge; it stays put while a paused
           // player folds away, so it fades out with the fold.
           ZStack(alignment: .top) {
-            Color(uiColor: .systemBackground)
+            ReplyPalette.page
             AmbientReflection(light: glow.light, pictureHeight: p.playerHeight)
               .padding(.top, p.playerHeight)
               .opacity(1 - fold.progress(!playback.playing))
@@ -406,7 +406,7 @@ struct PlaybackPanels<Surface: View, Info: View, Replies: View>: View {
             tabBar(tabs: p.tabs, selected: p.selected)
               .background(alignment: .top) {
                 ZStack(alignment: .top) {
-                  Color(uiColor: .systemBackground)
+                  ReplyPalette.page
                   AmbientReflection(light: glow.light, pictureHeight: p.playerHeight)
                 }
                 .frame(height: 46, alignment: .top).clipped()
@@ -501,7 +501,7 @@ struct PlaybackPanels<Surface: View, Info: View, Replies: View>: View {
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-      .background(Color(uiColor: .systemBackground))
+      .background(ReplyPalette.page)
     }
   }
   private func squareColumn<C: View>(_ tab: Int, trailing: Bool, @ViewBuilder content: () -> C) -> some View {
@@ -671,7 +671,7 @@ struct FoldBar: View {
       }
     }
     .frame(height: PanelFold.bar)
-    .background(Color(uiColor: .systemBackground))
+    .background(ReplyPalette.page)
     .opacity(p)
     .allowsHitTesting(p > 0.6)
     .animation(.smooth(duration: 0.32), value: active)
@@ -697,7 +697,7 @@ struct FoldStatusFill: View {
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: box.side ? .bottomLeading : .bottom)
           .clipped()
       }
-      Color(uiColor: .systemBackground).opacity(fold.progress(active))
+      ReplyPalette.page.opacity(fold.progress(active))
     }
     .animation(.smooth(duration: 0.32), value: active)
   }
