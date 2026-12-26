@@ -294,7 +294,14 @@ struct FeedView: View {
       .navigationTitle("首页")
       .toolbarTitleDisplayMode(.inline)
       .piliRemovingToolbarTitle()
-      .navigationDestination(for: Video.self) { DetailView(initial: $0) }
+      .navigationDestination(for: Video.self) { video in
+        // 竖屏刷视频 (#19): portrait cards open the vertical pager (upstream 1.0.37).
+        if VerticalFeedView.opens(video) {
+          VerticalFeedView(seed: video)
+        } else {
+          DetailView(initial: video)
+        }
+      }
     }
   }
   /// Each channel page runs under the frosted header: its top `under` points are safe area, so
@@ -877,7 +884,10 @@ private struct VideoShelf: View, Equatable {
     return opensVideo ? .custom : nil
   }
   @ViewBuilder private func destination(_ v: Video) -> some View {
-    if let link = v.recommendLink.flatMap(SharedLink.parse) {
+    // Mobile-feed cards carry their video as a link: portrait ones still open the pager.
+    if VerticalFeedView.opens(v) {
+      VerticalFeedView(seed: v)
+    } else if let link = v.recommendLink.flatMap(SharedLink.parse) {
       LinkDestination(item: link)
     } else {
       DetailView(initial: v)

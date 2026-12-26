@@ -318,6 +318,7 @@ ViewportSettings/底部进度条
 ViewportSettings/延长播放控件显示时间
 ViewportSettings/播放画面延伸到屏幕边缘
 ViewportSettings/环境光
+ViewportSettings/竖屏视频进入竖屏模式
 ViewportSettings/番剧与国创超分辨率
 """
 }

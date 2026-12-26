@@ -161,6 +161,7 @@ ViewportSettings/底部进度条	btmProgressBehavior 底部进度条展示	playe
 ViewportSettings/延长播放控件显示时间	enableLongShowControl 延长播放控件显示时间 开启后延长至30秒，便于屏幕阅读器滑动切换控件焦点	player.longControls	false
 ViewportSettings/播放画面延伸到屏幕边缘	removeSafeArea 播放页移除安全边距	player.edgeToEdge	false
 ViewportSettings/环境光	ambient 环境光 氛围光 光晕 按画面颜色在播放器周围铺一层柔光 HDR 低电量模式下自动关闭	player.ambient	true
+ViewportSettings/竖屏视频进入竖屏模式	vertical 竖屏 刷视频 上下滑 竖屏模式 首页推荐里的竖屏视频直接进入竖屏播放	feed.verticalPager	true
 ViewportSettings/番剧与国创超分辨率	superResolutionType 当前:「 」 n默认设置对番剧生效, 其他视频默认关闭 n超分辨率需要启用硬件解码, 若启用硬件解码后仍然不生效, 尝试切换硬件解码器为 auto-copy 超分辨率	player.upscale	0
 """
   static let byAnchor: [String:Terms] = {

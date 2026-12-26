@@ -33,6 +33,11 @@ struct ViewportSettings: View {
           .settingAnchor("ViewportSettings/播放画面延伸到屏幕边缘")
       }
       Section {
+        VerticalFeedSettingsRow()
+      } footer: {
+        Text("首页推荐里的竖屏视频直接进入上下滑动的竖屏播放。")
+      }
+      Section {
         AmbientSettingsRow()
       } footer: {
         Text("按画面颜色在播放器周围铺一层柔光；播放 HDR 视频时保留高光。低电量模式下自动关闭。")
