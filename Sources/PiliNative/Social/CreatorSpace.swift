@@ -675,8 +675,10 @@ struct CreatorSpace: View {
     let uid = accounts.state.active ?? ""
     switch CreatorSection(param: tab.param) {
     case .dynamic:
+      let person = space.person
       dynamics.start(key: "\(mid):\(uid):\(hideGoods):\(dynamicPattern)") { cursor in
-        try await BiliAPI.shared.dynamics(offset: cursor, author: mid, user: uid)
+        try await BiliAPI.shared.dynamics(offset: cursor, author: mid, user: uid,
+          authorName: person?.name, authorFace: person?.face)
       }
     case .contribute:
       let current = currentCategory(space.contributions(tab))

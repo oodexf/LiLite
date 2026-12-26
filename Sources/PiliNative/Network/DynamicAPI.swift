@@ -229,7 +229,8 @@ extension BiliAPI {
   func dynamics(
     offset: String?, author: Int64? = nil,
     videoOnly: Bool = false, keyword: String = "", feedType: String? = nil,
-    followedCreator: Int64? = nil, user: String? = nil
+    followedCreator: Int64? = nil, user: String? = nil,
+    authorName: String? = nil, authorFace: String? = nil
   ) async throws -> Page<DynamicEntry> {
     var fields = [
       "offset": offset ?? "", "type": feedType ?? (videoOnly ? "video" : "all"),
@@ -247,14 +248,23 @@ extension BiliAPI {
       fields["host_mid"] = String(followedCreator)
     }
     let data: [String: Any]
-    if GuestSpaceDynamics.applies(path, account: user) {
+    if GuestSpaceDynamics.applies(path, account: user), let author {
+      let opus = !videoOnly && keyword.isEmpty && fields["type"] == "all"
+        ? GuestSpaceOpus(cursor: offset) : nil
+      if let opus, opus.page > 1 {
+        return try await guestOpusPage(opus, mid: author, name: authorName, face: authorFace)
+      }
       let signed = try await sign(GuestSpaceDynamics.fields(fields))
       do {
         data = try await dynamicData(path, signed, expectedAccount: user)
-        try GuestSpaceDynamics.validate(data, offset: offset)
       } catch let error as ServiceError {
-        throw GuestSpaceDynamics.failure(error)
+        guard let opus, error.code == -352 || error.code == -101 else { throw GuestSpaceDynamics.failure(error) }
+        return try await guestOpusPage(opus, mid: author, name: authorName, face: authorFace)
       }
+      if let opus, (data["items"] as? [Any] ?? []).isEmpty {
+        return try await guestOpusPage(opus, mid: author, name: authorName, face: authorFace)
+      }
+      try GuestSpaceDynamics.validate(data, offset: offset)
     } else {
       data = try await dynamicData(path, fields, expectedAccount: user)
     }
@@ -269,6 +279,20 @@ extension BiliAPI {
     let next = data["offset"] as? String
     return Page(
       items: items, next: data["has_more"] as? Bool == true && next != offset ? next : nil)
+  }
+  private func guestOpusPage(_ opus: GuestSpaceOpus, mid: Int64, name: String?, face: String?)
+    async throws -> Page<DynamicEntry>
+  {
+    try Task.checkCancellation()
+    let fields = try await sign(opus.fields(mid: mid))
+    let response: [String: Any]
+    do {
+      response = try await dynamicData(GuestSpaceOpus.path, fields, expectedAccount: "")
+    } catch let error as ServiceError { throw GuestSpaceDynamics.failure(error) }
+    let cards = GuestSpaceOpus.cards(response, mid: mid, name: name, face: face)
+    if opus.page == 1 && cards.isEmpty { throw ServiceError("登录后查看动态") }
+    let filter = try MomentListFilter.current()
+    return Page(items: cards.compactMap(DynamicEntry.init).filter(filter.accepts), next: opus.next(response))
   }
   func dynamic(_ id: String, byAlbum: Bool = false, expectedAccount: String? = nil) async throws
     -> DynamicEntry
