@@ -96,6 +96,57 @@ final class MPVRenderer: @unchecked Sendable {
     surface.color = 0
     surface.dirty = true
   }
+  private var ambient: (UUID, AsyncStream<AmbientFrame>.Continuation)?
+  private var processingAmbient = false
+  func requestAmbient(_ id: UUID, _ sink: AsyncStream<AmbientFrame>.Continuation) {
+    queue.async { [self] in
+      guard !closed, !suspended, !pageReleased, !processingAmbient else { return }
+      ambient = (id, sink)
+    }
+  }
+  func cancelAmbient(_ id: UUID) {
+    queue.async { [self] in if ambient?.0 == id { ambient = nil } }
+  }
+
+  // Software-decoded frames have no VideoToolbox buffer. Only read back a tiny
+  // SDR drawable, on the render queue, before the screen buffer is discarded.
+  private func ambientSDR(_ surface: Surface) -> CVPixelBuffer? {
+    guard gl?.api == .openGLES3 else { return nil }
+    let scale = 32.0 / Double(max(surface.width, surface.height))
+    let w = max(1, Int32((Double(surface.width) * scale).rounded()))
+    let h = max(1, Int32((Double(surface.height) * scale).rounded()))
+    var result: CVPixelBuffer?
+    guard CVPixelBufferCreate(nil, Int(w), Int(h), kCVPixelFormatType_32BGRA, nil, &result) == kCVReturnSuccess,
+      let buffer = result else { return nil }
+    var fbo: GLuint = 0, color: GLuint = 0
+    glGenFramebuffers(1, &fbo)
+    glGenRenderbuffers(1, &color)
+    defer {
+      glBindFramebuffer(GLenum(GL_FRAMEBUFFER), surface.fbo)
+      glDeleteFramebuffers(1, &fbo)
+      glDeleteRenderbuffers(1, &color)
+    }
+    glBindRenderbuffer(GLenum(GL_RENDERBUFFER), color)
+    glRenderbufferStorage(GLenum(GL_RENDERBUFFER), GLenum(GL_RGBA8), w, h)
+    glBindFramebuffer(GLenum(GL_DRAW_FRAMEBUFFER), fbo)
+    glFramebufferRenderbuffer(GLenum(GL_DRAW_FRAMEBUFFER), GLenum(GL_COLOR_ATTACHMENT0), GLenum(GL_RENDERBUFFER), color)
+    guard glCheckFramebufferStatus(GLenum(GL_DRAW_FRAMEBUFFER)) == GLenum(GL_FRAMEBUFFER_COMPLETE) else { return nil }
+    glDisable(GLenum(GL_SCISSOR_TEST))
+    glBindFramebuffer(GLenum(GL_READ_FRAMEBUFFER), surface.fbo)
+    glBlitFramebuffer(0, surface.height, surface.width, 0, 0, 0, w, h, GLbitfield(GL_COLOR_BUFFER_BIT), GLenum(GL_LINEAR))
+    glBindFramebuffer(GLenum(GL_READ_FRAMEBUFFER), fbo)
+    guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { return nil }
+    defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+    glPixelStorei(GLenum(GL_PACK_ROW_LENGTH), GLint(CVPixelBufferGetBytesPerRow(buffer) / 4))
+    glReadPixels(0, 0, w, h, GLenum(GL_RGBA), GLenum(GL_UNSIGNED_BYTE), CVPixelBufferGetBaseAddress(buffer))
+    glPixelStorei(GLenum(GL_PACK_ROW_LENGTH), 0)
+    let bytes = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to: UInt8.self)
+    for y in 0..<Int(h) {
+      let row = bytes.advanced(by: y * CVPixelBufferGetBytesPerRow(buffer))
+      for x in 0..<Int(w) { let r = row[4*x]; row[4*x] = row[4*x+2]; row[4*x+2] = r }
+    }
+    return buffer
+  }
   private func draw(force: Bool = false) {
     guard !closed, !pageReleased, context != nil || !surfaces.isEmpty || frames?.active == true,
       initialize(), let context else { return }
@@ -139,7 +190,19 @@ final class MPVRenderer: @unchecked Sendable {
         surface.dirty = true
         continue
       }
-      pili_mpv_render(context, Int32(surface.fbo), surface.width, surface.height)
+      if !fed, let (_, sink) = ambient {
+        ambient = nil
+        if let buffer = pili_mpv_render_sample(context, Int32(surface.fbo), surface.width, surface.height)
+          ?? ambientSDR(surface) {
+          processingAmbient = true
+          DispatchQueue.global(qos: .utility).async { [weak self] in
+            if let frame = AmbientPixels.frame(buffer) { sink.yield(frame) }
+            self?.queue.async { [weak self] in self?.processingAmbient = false }
+          }
+        }
+      } else {
+        pili_mpv_render(context, Int32(surface.fbo), surface.width, surface.height)
+      }
       // Copy before presentRenderbuffer discards the drawable backing. ES3 blit avoids
       // a second mpv shader/render pass, and leaves the original on-screen path unchanged.
       if !fed { feed(surface, force: force); fed = true }
