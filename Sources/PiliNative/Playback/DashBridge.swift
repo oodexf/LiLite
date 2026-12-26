@@ -97,7 +97,18 @@ final class DashBridge: PictureTimingSource, @unchecked Sendable {
   private(set) var videoSignal = NativeMediaSignal(), audioSignal = NativeMediaSignal()
   private func signal(_ track: TrackIndex) async throws -> NativeMediaSignal {
     guard track.initial.count <= 4 * 1024 * 1024 else { return .init() }
-    let data = try await bytes(track.stream, track.initial, audio: track.audio)
+    let data: Data
+    do {
+      data = try await bytes(track.stream, track.initial, audio: track.audio)
+    } catch {
+      // Only the playlist hints are optional. Never retry a stopped or rate-limited session.
+      try Task.checkCancellation()
+      if error is CancellationError { throw error }
+      if let rateLimit { throw rateLimit }
+      if let status = error as? RangeHTTPStatus, status.isRateLimit { throw status }
+      try await authorize()
+      return .init()
+    }
     try Task.checkCancellation()
     return (try? NativeMediaSignal.read(data, audio: track.audio, codec: track.stream.codecs)) ?? .init()
   }
