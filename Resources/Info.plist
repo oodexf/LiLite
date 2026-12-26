@@ -9,7 +9,10 @@
   <key>CFBundleVersion</key><string>43</string>
   <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
   <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>PiliPlus Native</string><key>CFBundleURLSchemes</key><array><string>piliplus</string><string>bilibili</string></array></dict></array>
-  <key>UIBackgroundModes</key><array><string>audio</string></array>
+  <key>UIBackgroundModes</key><array><string>audio</string><string>fetch</string></array>
+  <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>$(PRODUCT_BUNDLE_IDENTIFIER).messages</string></array>
+  <key>NSUserActivityTypes</key><array><string>com.oodexf.LiLite.playback</string></array>
+  <key>NSCameraUsageDescription</key><string>扫描登录二维码或打开哔哩哔哩链接</string>
   <key>UIApplicationSupportsIndirectInputEvents</key><true/>
   <key>CADisableMinimumFrameDurationOnPhone</key><true/>
   <key>NSSpeechRecognitionUsageDescription</key><string>在本机识别当前视频的音频并生成字幕</string>

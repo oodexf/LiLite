@@ -3,6 +3,7 @@ import SwiftUI
 
 @main struct PiliNativeApp: App {
   init() {
+    MessageAlerts.register()
     ForegroundTrace.shared.install()
     _ = MediaNetwork.shared
   }
@@ -41,6 +42,15 @@ import SwiftUI
     return UnreadTotals.label(
       indicators.count(for: accounts.state.active, messages: m), mode: m ? msgBadge : dynBadge
     ).map { Text(verbatim: $0) }
+  }
+  private func resumePlayback(_ activity: NSUserActivity) {
+    guard let url = activity.webpageURL, url.scheme == "https",
+      ["www.bilibili.com", "live.bilibili.com"].contains(url.host),
+      let link = SharedLink.parse(url.absoluteString) else { return }
+    switch link {
+    case .video, .archivePart, .positioned, .episode, .room: incoming[active] = IncomingRoute(link: link)
+    default: break
+    }
   }
   var body: some Scene {
     WindowGroup {
@@ -104,6 +114,7 @@ import SwiftUI
           VideoScenePause.shared.resetAll()
           ListenQueue.shared.videoAccountChanged(to: uid)
         }
+        .onContinueUserActivity(PlaybackHandoff.type, perform: resumePlayback)
         .onOpenURL { url in
           if OfficialAppHandoff.shared.returnedToSender(url){return}
           guard let link = SharedLink.parse(url.absoluteString) else { return }
