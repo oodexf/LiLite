@@ -269,9 +269,12 @@ struct SystemMediaTitle {
 
 struct OutputRouteButton: UIViewRepresentable {
   var video = true
+  /// The glyph's colour when no device is active; `nil` keeps the system's tint.
+  var tint: UIColor? = nil
   @Environment(\.isEnabled) private var enabled
   func makeUIView(context: Context) -> AVRoutePickerView {
     let v = AVRoutePickerView()
+    if let tint { v.tintColor = tint }
     v.prioritizesVideoDevices = video
     v.accessibilityLabel = video ? "选择播放设备" : "选择音频输出"
     v.isUserInteractionEnabled = enabled

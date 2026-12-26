@@ -1,19 +1,28 @@
 import AVKit
+import CoreImage
 import PiliWire
 import SwiftUI
 
-/// The original client's audio page: artwork, title and actions, the progress bar and large
-/// transport controls; the queue and playback options open in a sheet.
+/// The audio page, laid out as a music player (1.0.73): the cover leads, the page takes its colour
+/// from it, and a wide window puts the details beside the cover. One row of transport (order,
+/// previous, play, next, queue), with speed, AirPlay and the sleep timer below it. The queue,
+/// playback options and 最近收听 open in a sheet.
 struct ListenView: View {
   @ObservedObject private var queue = ListenQueue.shared
   @ObservedObject private var catalog = ListenQueue.shared.catalog
   @AppStorage("listen.repeat") private var mode = AudioSequence.list.rawValue
   @EnvironmentObject private var accounts: AccountContext
+  @Environment(\.colorScheme) private var colorScheme
   @State private var local = false
   @State private var clear = false
   @State private var showInfo = false
   @State private var showQueue = false
   @State private var segments = false
+  @State private var tint: Color?
+  /// The sheet shows the queue, or 最近收听.
+  @State private var showsRecent = false
+  @State private var width: CGFloat = 0
+  private var wide: Bool { width >= 720 }
   var body: some View {
     ScrollView {
       VStack(spacing: 22) {
@@ -23,7 +32,8 @@ struct ListenView: View {
               .padding(.horizontal, 10).padding(.vertical, 4)
               .background(Color.accentColor.opacity(0.12), in: Capsule()).foregroundStyle(.tint)
           }
-          ListenMetadata(track: t, queue: queue, catalog: catalog, transport: AnyView(transport)).id(t.id)
+          ListenMetadata(track: t, queue: queue, catalog: catalog, transport: AnyView(transport), wide: wide)
+            .id(t.id)
           if let err = queue.issue {
             PageFailure(message: err) { queue.resume() }
           }
@@ -39,18 +49,28 @@ struct ListenView: View {
               Label("继续收听：" + mark.track.title, systemImage: "play.fill").lineLimit(1)
             }.piliGlassButton(prominent: true)
           }
+          if !queue.recent.isEmpty { recentCard }
         }
       }
-      .padding(.horizontal, 20).padding(.vertical, 12)
-      .frame(maxWidth: 560).frame(maxWidth: .infinity)
+      .padding(.horizontal, wide ? 40 : 20).padding(.vertical, 12)
+      .frame(maxWidth: wide ? 1100 : 560).frame(maxWidth: .infinity)
+    }
+    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    .background { backdrop }
+    // On the cover's colour the page reads as dark, as a music player does.
+    .environment(\.colorScheme, tint == nil ? colorScheme : .dark)
+    .toolbarColorScheme(tint == nil ? nil : .dark, for: .navigationBar)
+    .task(id: queue.current?.cover) {
+      guard let url = queue.current.flatMap({ httpsURL($0.cover) }) else { tint = nil; return }
+      let found = await CoverTint.color(url)
+      guard !Task.isCancelled else { return }
+      withAnimation(.easeInOut(duration: 0.6)) { tint = found }
     }
     .navigationTitle("听视频")
     .navigationBarTitleDisplayMode(.inline)
     .onAppear { local = !queue.serviceQueue }
     .onChange(of: queue.serviceQueue) { _, v in local = !v }
     .toolbar {
-      OutputRouteButton(video: false).frame(width: 34, height: 32)
-      SleepTimerButton().labelStyle(.iconOnly)
       Menu {
         if queue.current != nil { Button("播放信息", systemImage: "info.circle") { showInfo = true } }
         if let t = queue.current, t.songID == nil, UserDefaults.standard.bool(forKey: "sponsor.enabled") {
@@ -73,8 +93,18 @@ struct ListenView: View {
     .piliSheet(isPresented: $showQueue) {
       PiliNavigationStack {
         List {
-          playbackSettings
-          queueRows
+          Picker("列表", selection: $showsRecent) {
+            Text("待播").tag(false)
+            Text("最近收听").tag(true)
+          }
+          .pickerStyle(.segmented).labelsHidden()
+          .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+          if showsRecent {
+            recentRows
+          } else {
+            playbackSettings
+            queueRows
+          }
         }
         .navigationTitle("播放列表").navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -116,10 +146,10 @@ struct ListenView: View {
     case .shuffle: "shuffle"
     }
   }
-  /// Play order, play / pause and the queue: one big button between two matching round ones.
-  /// The seek-style ⏪ ⏩ are gone (the queue and the lock screen still step between tracks).
+  /// One row: play order, previous, play / pause, next and the queue; speed, AirPlay and the sleep
+  /// timer under it, then the player's own volume.
   private var transport: some View {
-    VStack(spacing: 14) {
+    VStack(spacing: 16) {
       ListenTimeline(queue: queue, progress: queue.progress)
       HStack(spacing: 0) {
         Menu {
@@ -129,51 +159,54 @@ struct ListenView: View {
             }
           }
         } label: {
-          VStack(spacing: 4) {
-            sideGlyph(symbol(sequence)).contentTransition(.symbolEffect(.replace))
-            Text(sequence.rawValue).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-          }.frame(width: 76)
+          sideGlyph(symbol(sequence)).contentTransition(.symbolEffect(.replace))
         }.accessibilityLabel("播放模式").accessibilityValue(sequence.rawValue)
-        Spacer(minLength: 12)
+        Spacer(minLength: 4)
+        Button { queue.step(-1) } label: { stepGlyph("backward.fill") }.accessibilityLabel("上一首")
+        Spacer(minLength: 4)
         Button {
           if queue.playing { queue.pause() } else { queue.resume() }
         } label: {
           ZStack {
             if queue.loading {
-              ProgressView().tint(.white)
+              ProgressView().tint(Color(uiColor: .systemBackground))
             } else {
               Image(systemName: queue.playing ? "pause.fill" : "play.fill").font(.system(size: 30, weight: .semibold))
-                .foregroundStyle(.white).contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(Color(uiColor: .systemBackground)).contentTransition(.symbolEffect(.replace))
                 // play.fill reads off-centre; nudge it onto the circle's optical centre.
                 .offset(x: queue.playing ? 0 : 2)
             }
           }
           .frame(width: 72, height: 72)
-          .background(Color.accentColor, in: Circle())
-          .shadow(color: Color.accentColor.opacity(0.35), radius: 10, y: 4)
+          .background(Color.primary, in: Circle())
+          .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
         }.accessibilityLabel(queue.playing ? "暂停" : "播放")
-        Spacer(minLength: 12)
-        Button { showQueue = true } label: {
-          VStack(spacing: 4) {
-            sideGlyph("music.note.list")
-            Text("播放列表").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-          }.frame(width: 76)
-        }.accessibilityLabel("播放列表")
+        Spacer(minLength: 4)
+        Button { queue.step(1) } label: { stepGlyph("forward.fill") }.accessibilityLabel("下一首")
+        Spacer(minLength: 4)
+        Button { showsRecent = false; showQueue = true } label: { sideGlyph("list.bullet") }
+          .accessibilityLabel("待播")
       }
-      .padding(.horizontal, 8)
       .buttonStyle(PlayerPressStyle()).foregroundStyle(.primary)
-      HStack(spacing: 10) {
+      HStack(spacing: 0) {
         Menu {
           Picker("倍速", selection: Binding(get: { (queue.speed * 10).rounded() / 10 }, set: { queue.setSpeed($0) })) {
             ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { Text($0.formatted() + "×").tag($0) }
           }
         } label: {
           Text(String(format: "%.2g×", queue.speed)).font(.subheadline.weight(.semibold).monospacedDigit())
-            .padding(.horizontal, 12).padding(.vertical, 6)
-            .piliGlass(in: Capsule(), interactive: true)
-        }
+            .frame(minWidth: 44, minHeight: 32)
+        }.accessibilityLabel("倍速")
+        Spacer()
+        OutputRouteButton(video: false, tint: .secondaryLabel).frame(width: 34, height: 32)
+        Spacer()
+        SleepTimerButton().labelStyle(.iconOnly)
+      }
+      .padding(.horizontal, 14).foregroundStyle(.secondary)
+      HStack(spacing: 10) {
         Image(systemName: "speaker.fill").font(.caption).foregroundStyle(.secondary)
         Slider(value: Binding(get: { queue.playerVolume }, set: { queue.setVolume($0) }), in: 0...1)
+          .tint(.primary)
           .accessibilityLabel("播放器音量")
         Image(systemName: "speaker.wave.3.fill").font(.caption).foregroundStyle(.secondary)
       }
@@ -186,7 +219,60 @@ struct ListenView: View {
   private func sideGlyph(_ name: String) -> some View {
     Image(systemName: name).font(.system(size: 19, weight: .medium))
       .frame(width: 48, height: 48)
-      .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+  }
+  private func stepGlyph(_ name: String) -> some View {
+    Image(systemName: name).font(.system(size: 28, weight: .semibold))
+      .frame(width: 56, height: 56)
+  }
+  /// The cover's colour, top to bottom into near black; the system background until it is known.
+  @ViewBuilder private var backdrop: some View {
+    if let tint {
+      ZStack {
+        Color.black
+        LinearGradient(colors: [tint, tint.opacity(0.3)], startPoint: .top, endPoint: .bottom)
+      }.ignoresSafeArea()
+    } else {
+      Color(uiColor: .systemBackground).ignoresSafeArea()
+    }
+  }
+  /// 最近收听 under the empty page (1.0.79): the last few, the rest in the sheet.
+  private var recentCard: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        Text("最近收听").font(.headline)
+        Spacer()
+        if queue.recent.count > 5 {
+          Button("全部") { showsRecent = true; showQueue = true }.font(.subheadline)
+        }
+      }
+      ForEach(queue.recent.prefix(5)) { t in recentRow(t) }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.top, 8)
+  }
+  /// The account's 最近收听, newest first; swipe to remove one (1.0.79).
+  @ViewBuilder private var recentRows: some View {
+    Section {
+      if queue.recent.isEmpty { Text("暂无最近收听").foregroundStyle(.secondary) }
+      ForEach(queue.recent) { t in recentRow(t) }
+        .onDelete { queue.removeRecent($0) }
+    } footer: {
+      Text("每个账号最多保留 100 条，左滑删除。无痕模式和离线缓存不记录。")
+    }
+  }
+  private func recentRow(_ t: ListenTrack) -> some View {
+    Button { queue.start(t) } label: {
+      HStack(spacing: 10) {
+        SiteThumbnail(url: httpsURL(t.cover)) { $0.resizable().scaledToFill() } placeholder: { Color.clear }
+          .frame(width: 64, height: 40).background(.quaternary)
+          .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        VStack(alignment: .leading, spacing: 2) {
+          Text(t.title).font(.subheadline).lineLimit(1)
+          if !t.artist.isEmpty { Text(t.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+        }
+        Spacer(minLength: 0)
+      }.contentShape(Rectangle())
+    }.buttonStyle(.plain)
   }
   private var playbackSettings: some View {
     Section("播放设置") {
@@ -341,7 +427,7 @@ private struct ListenTimeline: View {
           queue.seek(scrub)
           self.scrub = nil
         }
-      }.disabled(queue.duration <= 0)
+      }.disabled(queue.duration <= 0).tint(.primary)
       if !queue.segments.isEmpty {
         SponsorMarkers(rows: queue.segments, duration: queue.duration, rules: .current())
       }
@@ -351,5 +437,27 @@ private struct ListenTimeline: View {
         Text(clockText(queue.duration))
       }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
     }
+  }
+}
+
+/// The colour a music player takes from its cover: the picture's average, kept dark enough for
+/// white text and a little more saturated than the plain mean.
+enum CoverTint {
+  nonisolated(unsafe) private static let context = CIContext(options: [.workingColorSpace: NSNull()])
+  static func color(_ url: URL) async -> Color? {
+    guard let image = try? await ArtworkStore.shared.image(url, pixels: 96), let cg = image.cgImage else { return nil }
+    return await Task.detached(priority: .utility) { () -> Color? in
+      let input = CIImage(cgImage: cg)
+      guard let mean = CIFilter(name: "CIAreaAverage", parameters: [
+        kCIInputImageKey: input, kCIInputExtentKey: CIVector(cgRect: input.extent),
+      ])?.outputImage else { return nil }
+      var px = [UInt8](repeating: 0, count: 4)
+      context.render(mean, toBitmap: &px, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+        format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+      var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+      UIColor(red: CGFloat(px[0]) / 255, green: CGFloat(px[1]) / 255, blue: CGFloat(px[2]) / 255, alpha: 1)
+        .getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+      return Color(hue: h, saturation: min(1, s * 1.25 + 0.05), brightness: min(0.5, max(0.22, b * 0.7)))
+    }.value
   }
 }
