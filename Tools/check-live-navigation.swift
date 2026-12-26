@@ -17,12 +17,18 @@ func httpsURL(_ raw: String) -> URL? { URL(string: raw) }
     precondition(guest.copyText == line.text && guest.reply == nil && guest.reportFields(.other) == nil)
     precondition(body.reply?.fields(room: 10, account: "6") == nil && body.reportFields(.other)?["id_str"] == "42")
     precondition(sender.isAnchor && sender.mention == "@甲 " && sender.privateMessageUID == 3 && me.privateMessageUID == nil)
+    precondition(body.sender?.shieldTarget(in: 10)?.uid == 3 && body.sender?.shieldTarget(in: 10)?.owner == "5")
+    precondition(sender.shieldTarget(in: 11) == nil && me.shieldTarget(in: 10) == nil)
+    precondition(guest.sender?.shieldTarget(in: 10) == nil && guest.reportRequest(.other, in: 10) == nil)
+    precondition(body.reportRequest(.other, in: 11) == nil)
+    precondition(body.reportRequest(.other, in: 10)?.path == "/xlive/web-ucenter/v1/dMReport/Report")
     let decoder = JSONDecoder()
     let paid = try decoder.decode(SuperChatMessage.self, from: Data(#"{"id":12,"uid":3,"price":30,"start_time":100,"end_time":160,"message":"你好","ts":100,"token":"test"}"#.utf8))
     precondition(line.tapTarget(.body, room: 10, owner: "5", paid: paid) == nil)
     var highlight = line
     highlight.paidID = paid.id
     guard case .message(let sc) = highlight.tapTarget(.body, room: 10, owner: "5", paid: paid) else { fatalError() }
+    precondition(sc.reportRequest(.other, in: 10)?.path == "/av/v1/SuperChat/report")
     precondition(sc.reply == nil && sc.reportFields(.other)?["id_str"] == "12")
     let data = Data(#"{"card":{"mid":"3","fans":123,"friend":"7","level_info":{"current_level":5}},"following":true}"#.utf8)
     let profile = try decoder.decode(LiveSenderCard.Response.self, from: data)
