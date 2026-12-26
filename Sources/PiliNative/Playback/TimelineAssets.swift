@@ -47,11 +47,18 @@ extension TimelineSource {
   @Published private(set) var source: TimelineSource?
   @Published var showChapterMarks=true
   @Published private(set) var chapterStarts: [Double] = []
-  private var preparedChapters: (String, Int64, [Double])?
+  @Published private(set) var chapters: [VideoPositions.Chapter] = []
+  func currentChapter(at seconds: Double, duration: Double) -> VideoPositions.Chapter? {
+    VideoPositions.Chapter.current(in: chapters, at: seconds, duration: duration)
+  }
+  private var preparedChapters: (String, Int64, [VideoPositions.Chapter])?
+  private func displayChapters(_ rows: [VideoPositions.Chapter]) {
+    chapters = rows
+    chapterStarts = rows.filter { $0.from > 0 }.map { Double($0.from) }
+  }
   func updateChapters(_ values: [VideoPositions.Chapter], bvid: String, cid: Int64) {
-    let points = Set(values.map(\.from).filter { $0 > 0 }).sorted().prefix(4096).map(Double.init)
-    preparedChapters = (bvid, cid, points)
-    if source?.bvid == bvid && source?.cid == cid { chapterStarts = points }
+    preparedChapters = (bvid, cid, values)
+    if source?.bvid == bvid && source?.cid == cid { displayChapters(values) }
   }
   @Published private(set) var shots: ShotMap?
   @Published var showTrendOverlay=true
@@ -68,9 +75,9 @@ extension TimelineSource {
     if let target, let (bvid, cid, points) = preparedChapters, target.bvid == bvid,
       target.cid == cid
     {
-      chapterStarts = points
+      displayChapters(points)
     } else {
-      chapterStarts = []
+      displayChapters([])
     }
     shots = nil
     trend = nil

@@ -14,7 +14,8 @@ enum VideoRepeat: Int, CaseIterable, Identifiable {
     }
   }
   static func current(_ defaults: UserDefaults = .standard) -> Self {
-    Self(rawValue: defaults.integer(forKey: key)) ?? .pause
+    guard let value = defaults.object(forKey: key) as? Int else { return .related }
+    return Self(rawValue: value) ?? .pause
   }
   func after<T: Equatable>(_ id: T, in ids: [T], wrap: Bool = true) -> T? {
     guard self != .one, self != .pause, let i = ids.firstIndex(of: id) else { return nil }

@@ -3,6 +3,7 @@ import SwiftUI
 
 @main struct PiliNativeApp: App {
   init() {
+    UserDefaults.standard.register(defaults: [VideoRepeat.key: VideoRepeat.related.rawValue, "theater.autoExit": false])
     MessageAlerts.register()
     Task { await SigningReminder.reconcile() }
     ForegroundTrace.shared.install()

@@ -63,8 +63,7 @@ import SwiftUI
   }
   var repeatMode: VideoRepeat {
     get {
-      VideoRepeat(rawValue: values[VideoRepeat.key] ?? defaults.integer(forKey: VideoRepeat.key))
-        ?? .pause
+      values[VideoRepeat.key].flatMap(VideoRepeat.init(rawValue:)) ?? VideoRepeat.current(defaults)
     }
     set { put(VideoRepeat.key, newValue.rawValue) { defaults.set($0, forKey: VideoRepeat.key) } }
   }

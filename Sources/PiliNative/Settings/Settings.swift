@@ -179,7 +179,7 @@ struct NativePrefs: Codable {
     CustomTypefaces.restore(fonts)
     d.set(fontBytes, forKey: TypefaceChoice.key)
     d.set(visualFPS ?? 0, forKey: "display.fps")
-    controls?.apply(d)
+    try controls?.apply(d)
     d.set(speedBytes, forKey: SpeedPresets.key)
     d.set(diagnosticLog ?? true, forKey: DiagnosticJournal.key)
     d.set(hideLikeNotices ?? false, forKey: "inbox.hideLikes")

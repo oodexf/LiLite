@@ -18,7 +18,9 @@ struct VideoPositions: Decodable {
   let view_points: [Chapter]?, interaction: Interaction?
   var chapters:[Chapter]{
     guard let list=view_points,(list.first?.type ?? 2)==2 else{return []}
-    return Array(list.prefix(4096)).filter{$0.from>=0 && ($0.type ?? 2)==2}.sorted{$0.from<$1.from}
+    var seen = Set<Int>()
+    return list.prefix(4096).filter { $0.from >= 0 && ($0.type ?? 2) == 2 && seen.insert($0.from).inserted }
+      .sorted { $0.from < $1.from }
   }
   private struct Entry:Decodable{let value:Chapter?;init(from d:Decoder)throws{value=try? Chapter(from:d)}}
   enum CodingKeys:String,CodingKey{case view_points,interaction}
@@ -26,6 +28,21 @@ struct VideoPositions: Decodable {
     let fields=try d.container(keyedBy:CodingKeys.self)
     view_points=try fields.decodeIfPresent([Entry].self,forKey:.view_points)?.compactMap(\.value)
     interaction=try fields.decodeIfPresent(Interaction.self,forKey:.interaction)
+  }
+}
+
+extension VideoPositions.Chapter {
+  static func current(in rows: [Self], at seconds: Double, duration: Double) -> Self? {
+    guard seconds.isFinite, seconds >= 0, !duration.isFinite || duration <= 0 || seconds < duration else { return nil }
+    var low = 0, high = rows.count
+    while low < high {
+      let mid = low + (high - low) / 2
+      if Double(rows[mid].from) <= seconds { low = mid + 1 } else { high = mid }
+    }
+    guard low > 0 else { return nil }
+    let row = rows[low - 1]
+    if let end = row.to, end > row.from, seconds >= Double(end) { return nil }
+    return row
   }
 }
 
