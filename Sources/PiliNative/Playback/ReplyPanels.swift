@@ -81,7 +81,7 @@ private struct ReplyPanelChrome<Content: View>: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack {
-        Text(title).font(.subheadline)
+        Text(title).font(.body.weight(.medium))
         Spacer()
         Button {
           TouchFeedback.light()
@@ -96,7 +96,7 @@ private struct ReplyPanelChrome<Content: View>: View {
       Divider().opacity(0.5)
       content().frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    .background(Color(uiColor: .systemBackground))
+    .background(ReplyPalette.page)
     .modifier(ReplyPanelDrag(close: close))
   }
 }
