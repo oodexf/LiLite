@@ -17,6 +17,7 @@ enum MobileDeviceID {
     accountValue.flatMap { valid($0) ? $0 : nil } ?? guest(defaults)
   }
   static func forRead(host: String, path: String) -> Bool {
+    (host == "api.bilibili.com" && ["/x/v2/reply", "/x/v2/reply/main", "/x/v2/reply/wbi/main", "/x/v2/reply/reply"].contains(path)) ||
     (host == "app.bilibili.com" && path == "/x/v2/feed/index") ||
     (host == "api.live.bilibili.com" && ["/xlive/app-interface/v2/index/feed", "/xlive/app-interface/v2/second/getList"].contains(path))
   }

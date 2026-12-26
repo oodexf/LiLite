@@ -14,7 +14,7 @@ struct VisibilityRequest: Identifiable {
     self.delay = delay
   }
 }
-private enum VisibleRead { case found, missing, incomplete }
+
 extension BiliAPI {
   private func visibilityData(
     _ path: String, _ query: [String: String], _ request: VisibilityRequest, owner: Bool
@@ -37,11 +37,16 @@ extension BiliAPI {
     r.setValue(
       "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1",
       forHTTPHeaderField: "User-Agent")
+    if MobileDeviceID.forRead(host: "api.bilibili.com", path: path) {
+      let device = owner ? MobileDeviceID.use(account.archiveDevice) : MobileDeviceID.guest()
+      r.setValue(device, forHTTPHeaderField: "buvid")
+    }
     if owner { r.setValue(account.header, forHTTPHeaderField: "Cookie") }
     let bytes: Data, res: URLResponse
     if owner { (bytes, res) = try await webResponse(r, identity: account) }
     else { (bytes, res) = try await session.data(for: r) }
     try Task.checkCancellation()
+    guard try await AccountJar.shared.localOwner() == request.uid else { throw ServiceError("账号已切换") }
     guard (res as? HTTPURLResponse)?.statusCode == 200,
       let response = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
       let code = response["code"] as? Int
@@ -69,7 +74,10 @@ extension BiliAPI {
       for owner in [false, true] {
         let (code, data) = try await visibilityData(
           "/x/polymer/web-dynamic/v1/detail", q, request, owner: owner)
-        if code == 0, let item = data["item"] as? M, item["id_str"] as? String == id {
+        if code == 0 {
+          guard let item = data["item"] as? M, item["id_str"] as? String == id else {
+            return "尚未确认这条动态是否可见"
+          }
           return owner ? "当前账号可见，游客未找到这条动态" : "游客可以查看这条动态"
         }
       }
@@ -94,15 +102,12 @@ extension BiliAPI {
             guard let row, let key = number(row["rpid"] ?? row["rpid_str"]) else {
               return .incomplete
             }
-            return key == id ? .found : .missing
+            return key == id ? .found : .incomplete
           }
           let ids = rows(data)
           if ids.contains(id) { return .found }
           let count = number((data["page"] as? M)?["count"])
-          if ids.isEmpty || count.map({ Int64(page * 20) >= $0 }) == true { return .missing }
-          let added = ids.contains { !seen.contains($0) }
-          seen.formUnion(ids)
-          if !added { return .incomplete }
+          if let result = VisibleRead.page(ids, count: count, seen: &seen) { return result }
         }
         return .incomplete
       }

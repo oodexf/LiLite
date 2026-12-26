@@ -166,7 +166,8 @@ extension ReplyFilter {
     return !hides(
       author: r.mid, body: c.message, mentions: Set(c.at_name_to_mid?.keys.map { $0 } ?? []),
       hasMedia: c.emote?.isEmpty == false || c.pictures?.isEmpty == false,
-      hasGoods: c.jump_url?.values.contains { $0.isGoods } == true, nested: r.nested)
+      hasGoods: c.jump_url?.values.contains { $0.isGoods } == true, nested: r.nested,
+      username: r.member?.uname, level: r.member?.level)
   }
 }
 extension BiliAPI {
