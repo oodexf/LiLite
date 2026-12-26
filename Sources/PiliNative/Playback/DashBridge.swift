@@ -94,6 +94,13 @@ final class DashBridge: PictureTimingSource, @unchecked Sendable {
   private(set) var decodeRoute: NativeVideoRoute = .direct
   private let ref: URL?
   private var tracks: [String: TrackIndex] = [:]
+  private(set) var videoSignal = NativeMediaSignal(), audioSignal = NativeMediaSignal()
+  private func signal(_ track: TrackIndex) async throws -> NativeMediaSignal {
+    guard track.initial.count <= 4 * 1024 * 1024 else { return .init() }
+    let data = try await bytes(track.stream, track.initial, audio: track.audio)
+    try Task.checkCancellation()
+    return (try? NativeMediaSignal.read(data, audio: track.audio, codec: track.stream.codecs)) ?? .init()
+  }
   private var clockEnds: [Double] = []
   private var clockOrigin = 0.0
   private var connections: [ObjectIdentifier: NWConnection] = [:]
@@ -380,6 +387,9 @@ final class DashBridge: PictureTimingSource, @unchecked Sendable {
       break
     }
     guard selected else { throw DecoderProblem.unsupported }
+    if decodeRoute == .direct && ([125,126,129].contains(video.id) || video.codecs.lowercased().hasPrefix("dv") || local != nil) {
+      videoSignal = try await signal(videoTrack)
+    }
     if let a=tracks["a"] {
       clockOrigin=min(a.earliest,videoTrack.earliest)
       var time=a.earliest-clockOrigin
@@ -393,6 +403,7 @@ final class DashBridge: PictureTimingSource, @unchecked Sendable {
     let a=try await index(audio,audio:true)
     guard !a.fragments.isEmpty else{throw SegmentIndex.Invalid.malformed}
     tracks["a"]=a
+    if audio.codecs.lowercased() == "ec-3" { audioSignal = try await signal(a) }
     audioFilter=AudioSegment.supports(audio.codecs) ? AudioFilterChoice.current(volume):""
     if !audioFilter.isEmpty{
       let fragment=try await processedAudio(0,track:a)
@@ -556,7 +567,7 @@ final class DashBridge: PictureTimingSource, @unchecked Sendable {
       var m = "#EXTM3U\n#EXT-X-VERSION:7\n"
       if audio != nil {
         m +=
-          "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"原声\",DEFAULT=YES,AUTOSELECT=YES,URI=\"a/index.m3u8\"\n"
+          "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"原声\",DEFAULT=YES,AUTOSELECT=YES\(audioSignal.audioAttributes),URI=\"a/index.m3u8\"\n"
       }
       let attrs: String
       if decodeRoute.converts {
@@ -593,7 +604,7 @@ final class DashBridge: PictureTimingSource, @unchecked Sendable {
       } else {
         attrs = video.stream.masterAttributes(
           audio: audio?.stream, audioCodec: audioFilter.isEmpty ? nil : "alac",
-          audioRate: filteredAudioRate)
+          audioRate: filteredAudioRate) + videoSignal.attributes
       }
       m += "#EXT-X-STREAM-INF:" + attrs + "\nv/index.m3u8\n"
       reply(c, 200, Data(m.utf8), type: "application/vnd.apple.mpegurl", head: head)

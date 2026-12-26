@@ -666,6 +666,12 @@ final class PlayerModel: ObservableObject {
   }
   var selectedVideoStream:DashStream?{chooseVideo(dash?.video.filter{$0.id==quality} ?? [])}
   var selectedAudioStream:DashStream?{chooseAudio(dash?.audio ?? [],requested:audioID ?? preferences.overridden(audio:true))}
+  var nativeVideoSignal: NativeMediaSignal? { bridge?.videoSignal }
+  var nativeAudioSignal: NativeMediaSignal? { bridge?.audioSignal }
+  var interpolationBlockReason: String? {
+    guard let mpv = engine as? MPVPlayer else { return "需要 mpv 内核" }
+    return mpv.interpolationBlockReason
+  }
   var decoderName:String{if engine.engineKind == .mpv { return "mpv" }; return legacyBridge?.decodeRoute.rawValue ?? bridge?.decodeRoute.rawValue ?? "AVKit"}
   private var chosenAddresses:(cid:Int64,owner:String,video:URL,audio:URL?)?
   var addressGrant:ArchiveAddressGrant?{
@@ -1007,7 +1013,7 @@ final class PlayerModel: ObservableObject {
     let resume = seconds > 1 ? seconds : resumeAt
     wantsStart = autoplay
     mpv.load(video: video, audio: audio, reference: reference, start: max(0, resume),
-      autoplay: autoplay, volume: volume)
+      autoplay: autoplay, volume: volume, stream: streamInfo)
     resumeAt = 0
     guard let item = mpv.currentItem else { return }
     mpv.onUpdate = { [weak self, weak mpv] in

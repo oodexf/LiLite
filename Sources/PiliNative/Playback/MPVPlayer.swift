@@ -29,6 +29,38 @@ import UIKit
   private var picture: MPVPiPSession?
   private var preferredHardware = "videotoolbox"
   private var inactive = false
+  private var stream: PlayerStreamInfo?
+  private var interpolating = false
+  private var displaySync = false
+  var interpolationBlockReason: String? {
+    if let reason = policyBlockReason { return reason }
+    return state.displaySyncActive ? nil : "尚未建立显示同步"
+  }
+  private var policyBlockReason: String? {
+    guard #available(iOS 26, *) else { return "需要 iOS 26" }
+    guard UserDefaults.standard.bool(forKey: MPVOutputPolicy.interpolationKey) else { return "未开启" }
+    guard let stream else { return "仅支持点播视频" }
+    let process = ProcessInfo.processInfo
+    return MPVOutputPolicy.blockReason(width: stream.width, height: stream.height, fps: stream.frameRate,
+      hdr: [125,126,129].contains(stream.quality) || stream.videoCodecs?.lowercased().hasPrefix("dv") == true,
+      speed: state.speed, picture: inactive || audioOnly || picture?.keepsVideo == true,
+      lowPower: process.isLowPowerModeEnabled, hot: process.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue,
+      sync: displaySync)
+  }
+  private func refreshInterpolation() {
+    let enabled = policyBlockReason == nil
+    guard enabled != interpolating else { return }
+    interpolating = enabled
+    core.set("interpolation", enabled ? "yes" : "no")
+  }
+  private var dolbyAudio: Bool { ["ac-3", "ec-3"].contains(stream?.audioCodecs?.lowercased() ?? "") }
+  private var channelLayout: String {
+    let session = AVAudioSession.sharedInstance()
+    let outputs = session.currentRoute.outputs.map(\.portType)
+    return MPVOutputPolicy.channels(dolby: dolbyAudio, speaker: outputs.contains(.builtInSpeaker),
+      bluetooth: outputs.contains(.bluetoothA2DP) || outputs.contains(.bluetoothLE),
+      maximum: session.maximumOutputNumberOfChannels)
+  }
   var backgroundOverride: Bool?
   var audioOnly = false { didSet { updateVideoTrack() } }
   var onUpdate: (() -> Void)?
@@ -84,6 +116,18 @@ import UIKit
     inactive = UIApplication.shared.applicationState != .active
     client.observe { [weak self] value in self?.receive(value) }
     interruptions = PlaybackSessionEvents { [weak self] signal in self?.interruption(signal) }
+    for name in [AVAudioSession.routeChangeNotification, ProcessInfo.thermalStateDidChangeNotification,
+      Notification.Name.NSProcessInfoPowerStateDidChange, VideoTransport.pipChanged, UserDefaults.didChangeNotification] {
+      notifications.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+        MainActor.assumeIsolated {
+          guard let self, self.currentItem != nil else { return }
+          if note.name == AVAudioSession.routeChangeNotification, self.dolbyAudio {
+            self.core.set("audio-channels", self.channelLayout)
+          }
+          self.refreshInterpolation()
+        }
+      })
+    }
     for name in [UIApplication.willResignActiveNotification, UIApplication.didEnterBackgroundNotification, UIApplication.didBecomeActiveNotification] {
       notifications.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
         MainActor.assumeIsolated {
@@ -94,6 +138,7 @@ import UIKit
           if note.name == UIApplication.willResignActiveNotification {
             self.picture?.willResignActive()
             self.inactive = true
+            self.refreshInterpolation()
             self.renderer.setSuspended(true)
             self.core.rebindVideo(hardware: self.preferredHardware == "no" ? "no" : "videotoolbox-copy",
               enabled: !self.audioOnly && self.picture?.keepsVideo == true, position: position, rate: rate, host: host)
@@ -105,6 +150,7 @@ import UIKit
             ForegroundTrace.shared.measureRenderer { self.renderer.setSuspended(false) }
             self.core.rebindVideo(hardware: self.preferredHardware, enabled: !self.audioOnly, position: position, rate: rate, host: host)
             self.picture?.didBecomeActive()
+            self.refreshInterpolation()
             PlaybackSleepTimer.shared.check()
             let item = self.backgroundItem
             let speed = self.backgroundRate
@@ -128,10 +174,12 @@ import UIKit
   private func receive(_ next: MPVSnapshot) {
     guard let item = currentItem, next.generation == item.generation else { return }
     let priorFailure = state.failure
-    let changed = state.paused != next.paused || state.speed != next.speed
+    let changed = state.displaySyncActive != next.displaySyncActive || state.paused != next.paused || state.speed != next.speed
       || state.buffering != next.buffering || state.loaded != next.loaded || state.ended != next.ended
       || state.width != next.width || state.height != next.height || priorFailure != next.failure
+    let speedChanged = state.speed != next.speed
     state = next
+    if speedChanged { refreshInterpolation() }
     if changed { changes.send() }
     onUpdate?()
     if let failure = next.failure, priorFailure != failure { onFailure?(failure) }
@@ -139,7 +187,8 @@ import UIKit
     if !next.ended { ended = false }
   }
   func load(video: String, audio: String?, reference: URL, start: Double, autoplay: Bool,
-            volume: AudioMeasurements? = nil) {
+            volume: AudioMeasurements? = nil, stream: PlayerStreamInfo? = nil) {
+    self.stream = stream
     renderer.setPageReleased(false)
     request = (video, audio, reference, volume)
     cancelInterruption()
@@ -163,7 +212,13 @@ import UIKit
     let seconds = (stored.isFinite ? max(0, min(3600, stored)) : 16) * Double(max(0.1, normalSpeed))
     let sync = PresentationMode.current
     let filters = AudioFilterChoice.current(volume)
+    activateAudio()
+    displaySync = sync == .system || sync.resamples
+    interpolating = policyBlockReason == nil
     let options = [
+      "audio-channels": channelLayout,
+      "audio-normalize-downmix": dolbyAudio ? "yes" : "no",
+      "interpolation": interpolating ? "yes" : "no",
       "hwdec": inactive && preferredHardware != "no" ? "videotoolbox-copy" : preferredHardware,
       "sws-fast": "yes", "sws-scaler": "bilinear",
       "cache": "yes", "cache-secs": String(format: "%.3f", seconds),
@@ -175,7 +230,6 @@ import UIKit
       "autosync": String(PresentationMode.smoothing),
       "af": filters.isEmpty ? "" : "lavfi=[\(filters)]",
     ]
-    activateAudio()
     let ready = renderer.prepareForLoad()
     core.load(video, audio: audio, reference: reference.absoluteString, start: start,
       paused: !autoplay, generation: item.generation, options: options, after: ready)
@@ -200,6 +254,7 @@ import UIKit
   }
   private func setSpeed(_ value: Float) {
     state.speed = Double(value)
+    refreshInterpolation()
     core.set("speed", String(value))
     changes.send()
   }
@@ -234,6 +289,7 @@ import UIKit
     cancelInterruption()
     core.stop()
     currentItem = nil
+    stream = nil
     state = MPVSnapshot()
     picture?.stopPlayback()
     items.send(nil)
@@ -309,6 +365,7 @@ import UIKit
     updateVideoTrack()
   }
   private func updateVideoTrack() {
+    refreshInterpolation()
     core.set("vid", audioOnly || (inactive && picture?.keepsVideo != true) ? "no" : "auto")
   }
   func screenshot(to url: URL) async throws {
