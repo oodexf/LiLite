@@ -238,7 +238,7 @@ extension BiliAPI {
     ]
     var path = "/x/polymer/web-dynamic/v1/feed/all"
     if let author {
-      path = "/x/polymer/web-dynamic/v1/feed/space"
+      path = GuestSpaceDynamics.path
       fields["host_mid"] = "\(author)"
       if !keyword.isEmpty { fields["q"] = keyword }
     }
@@ -246,7 +246,18 @@ extension BiliAPI {
       fields["type"] = nil
       fields["host_mid"] = String(followedCreator)
     }
-    let data = try await dynamicData(path, fields, expectedAccount: user)
+    let data: [String: Any]
+    if GuestSpaceDynamics.applies(path, account: user) {
+      let signed = try await sign(GuestSpaceDynamics.fields(fields))
+      do {
+        data = try await dynamicData(path, signed, expectedAccount: user)
+        try GuestSpaceDynamics.validate(data, offset: offset)
+      } catch let error as ServiceError {
+        throw GuestSpaceDynamics.failure(error)
+      }
+    } else {
+      data = try await dynamicData(path, fields, expectedAccount: user)
+    }
     if offset == nil, let uid = user, feedType == "all", author == nil,
       followedCreator == nil, let baseline = data["update_baseline"] as? String, !baseline.isEmpty
     {

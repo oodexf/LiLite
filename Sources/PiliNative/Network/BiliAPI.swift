@@ -47,7 +47,9 @@ actor BiliAPI {
     c.queryItems = query.sorted { $0.key < $1.key }.map(URLQueryItem.init)
     guard let url = c.url else { throw URLError(.badURL) }
     var req = URLRequest(url: url, timeoutInterval: 18)
-    req.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
+    let space = host == "api.bilibili.com" && GuestSpaceDynamics.applies(path, account: expectedAccount)
+    let referer = space ? GuestSpaceDynamics.referer(query) : nil
+    req.setValue(referer ?? "https://www.bilibili.com/", forHTTPHeaderField: "Referer")
     req.setValue(agent, forHTTPHeaderField: "User-Agent")
     if cacheVideoIdentity {
       guard host == "api.bilibili.com", expectedAccount != nil,
