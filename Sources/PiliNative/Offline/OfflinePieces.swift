@@ -1,6 +1,6 @@
 import Foundation
 
-/// Receipts contain a representation fingerprint and strong HTTP validator, never a CDN URL.
+/// Receipts contain a representation fingerprint and optional strong HTTP validator, never a CDN URL.
 struct OfflinePieces {
   static let span: Int64 = 4 * 1024 * 1024
   struct State: Codable, Equatable {
@@ -40,7 +40,7 @@ struct OfflinePieces {
   func state() -> State? {
     guard let b = try? Data(contentsOf: receipt), b.count < 1024,
       let st = try? JSONDecoder().decode(State.self, from: b), st.identity == identity,
-      Self.strong(st.validator) != nil,
+      st.validator.isEmpty || Self.strong(st.validator) != nil,
       st.committed > 0, st.committed <= st.total, st.total <= 512 * 1024 * 1024 * 1024,
       let length = (try? partial.resourceValues(forKeys: [.fileSizeKey, .isSymbolicLinkKey])),
       length.isSymbolicLink != true,
@@ -49,7 +49,8 @@ struct OfflinePieces {
     return st
   }
   func request(_ st: State?) -> String {
-    let n = st?.committed ?? 0
+    // CDN validators may change across mirrors. Re-read the last 64 KiB of this component.
+    let n = max(0, (st?.committed ?? 0) - 64 * 1024)
     return "bytes=\(n)-\(min(n+Self.span-1,(st?.total ?? Int64.max)-1))"
   }
   func clear() throws {
@@ -68,28 +69,32 @@ struct OfflinePieces {
       try FileManager.default.moveItem(at: chunk, to: partial)
       return .complete
     }
-    guard let etag = slice.validator else {
-      if slice.start == 0 {
-        try clear()
-        return .whole
-      }
-      throw Failure.changed
-    }
+    let etag = slice.validator ?? ""
     let st = state()
     if slice.start == 0 {
       try Self.requireHeader(chunk, legacy: legacy)
       try clear()
       try FileManager.default.moveItem(at: chunk, to: partial)
     } else {
-      guard let st, st.committed == slice.start, st.total == slice.total, st.validator == etag
-      else { throw Failure.changed }
-      let out = try FileHandle(forWritingTo: partial)
+      guard let st, st.total == slice.total, st.committed >= slice.start,
+        st.committed < slice.start + slice.length else { throw Failure.changed }
+      let overlap = st.committed - slice.start
+      let input = try FileHandle(forReadingFrom: chunk)
+      defer { try? input.close() }
+      let out = try FileHandle(forUpdating: partial)
       defer { try? out.close() }
+      if overlap == 0 {
+        // A task restored from a previous app version did not request overlap.
+        guard !etag.isEmpty, etag == st.validator else { throw Failure.changed }
+      } else {
+        guard overlap == min(st.committed, 64 * 1024) else { throw Failure.changed }
+        try out.seek(toOffset: UInt64(slice.start))
+        guard let saved = try out.read(upToCount: Int(overlap)), saved.count == overlap,
+          try input.read(upToCount: Int(overlap)) == saved else { throw Failure.changed }
+      }
       // If the process died after writing but before publishing the receipt, drop that tail first.
       try out.truncate(atOffset: UInt64(st.committed))
       try out.seekToEnd()
-      let input = try FileHandle(forReadingFrom: chunk)
-      defer { try? input.close() }
       while let data = try input.read(upToCount: 256 * 1024), !data.isEmpty {
         try Task.checkCancellation()
         try out.write(contentsOf: data)

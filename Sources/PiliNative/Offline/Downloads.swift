@@ -29,6 +29,15 @@ private final class DownloadEvents: CertificateSessionDelegate, URLSessionDownlo
   ) {
     guard let key = downloadTask.taskDescription, let finished = try? SleepExitFence.shared.enter() else { return }
     do {
+      if (downloadTask.response as? HTTPURLResponse)?.statusCode == 416,
+        downloadTask.originalRequest?.value(forHTTPHeaderField: "Range") != nil {
+        Task { @MainActor in
+          defer { finished() }
+          await owner?.readyIndex()
+          owner?.restartRange(key, task: downloadTask)
+        }
+        return
+      }
       guard let h = downloadTask.response as? HTTPURLResponse, [200, 206].contains(h.statusCode)
       else { throw ServiceError("下载服务器拒绝了请求") }
       let size = (try temporary.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0
@@ -106,6 +115,14 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
 /// Byte-count updates only invalidate the visible transfer indicators.
 @MainActor @Observable final class DownloadProgress {
   var values: [String: Double] = [:]
+  private(set) var details: [String: OfflineTransfer] = [:]
+  private var speeds: [String: OfflineSpeed] = [:]
+  func update(_ id: String, downloaded: Int64, total: Int64?) {
+    let rate = speeds[id, default: OfflineSpeed()].sample(downloaded, now: ProcessInfo.processInfo.systemUptime)
+    details[id] = OfflineTransfer(downloaded: downloaded, total: total, bytesPerSecond: rate)
+  }
+  func pause(_ id: String) { speeds[id] = nil }
+  func clear(_ id: String) { values[id] = nil; details[id] = nil; speeds[id] = nil }
 }
 
 @MainActor final class Downloads: ObservableObject {
@@ -337,6 +354,23 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
       if v.location != .app { continue }
       guard let disk = files[v.token] else { continue }
       let missing = disk.missing
+      if v.phase == .paused || v.phase == .transferring {
+        for part in v.components where metrics[v.key(part)] == nil {
+          let key = v.key(part)
+          if let bytes = try? OfflinePackage.size(file(v, part)) { metrics[key] = (bytes, bytes) }
+          else if let st = pieces(v, part).state() { metrics[key] = (st.committed, st.total) }
+          if let task = tasks.first(where: { $0.taskDescription == key }),
+            let response = task.response as? HTTPURLResponse, task.countOfBytesExpectedToReceive > 0 {
+            let length = task.countOfBytesExpectedToReceive
+            if let slice = OfflinePieces.Slice(range: response.value(forHTTPHeaderField: "Content-Range"),
+              requested: task.originalRequest?.value(forHTTPHeaderField: "Range"), expected: length, etag: nil) {
+              metrics[key] = (max(metrics[key]?.0 ?? 0, slice.start + task.countOfBytesReceived), slice.total)
+            } else if response.statusCode == 200 { metrics[key] = (task.countOfBytesReceived, length) }
+          }
+        }
+        publishProgress(v)
+        if v.phase == .paused { progress.pause(v.id) }
+      }
       if missing.isEmpty, v.legacyMedia {
         guard finalizing.insert(v.token).inserted else { continue }
         defer { finalizing.remove(v.token); finishBackgroundIfReady() }
@@ -566,7 +600,7 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
       }
     }
     list.insert(row, at: 0)
-    progress.values[row.id] = nil
+    progress.clear(row.id)
     save()
     let generation = row.generation
     if let previous {
@@ -610,6 +644,9 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
       row.phase = .transferring
       list[i] = row
       save()
+      for part in reusable {
+        if let n = try? OfflinePackage.size(file(row, part)) { metrics[row.key(part)] = (n, n) }
+      }
       if streams.allSatisfy({ reusable.contains($0.0) }) { await completeIfReady(row) }
       for (part, urls) in streams where !reusable.contains(part) {
         launch(row.key(part), urls: urls[...], ref: ref, paused: false)
@@ -634,7 +671,6 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
         }; return
       }
       r.setValue(work.request(state), forHTTPHeaderField: "Range")
-      if let state { r.setValue(state.validator, forHTTPHeaderField: "If-Range") }
     }
     r.httpShouldHandleCookies = false
     r.setValue(ref.absoluteString, forHTTPHeaderField: "Referer")
@@ -661,10 +697,17 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
       return
     }
     let v = list[i]
-    metrics[key] = (n, total)
+    metrics[key] = (max(n, min(total, metrics[key]?.0 ?? 0)), total)
+    publishProgress(v)
+  }
+  private func publishProgress(_ v: OfflineVideo) {
     let samples = v.components.compactMap { metrics[v.key($0)] }
-    let sum = samples.reduce(0.0) { $0 + Double($1.1) }
-    if sum > 0 { progress.values[v.id] = min(0.999, samples.reduce(0.0) { $0 + Double($1.0) } / sum) }
+    guard !samples.isEmpty, samples.allSatisfy({ $0.1 > 0 && $0.1 <= 512 * 1024 * 1024 * 1024 && $0.0 >= 0 && $0.0 <= $0.1 }) else { return }
+    let done = samples.reduce(Int64(0)) { $0 + $1.0 }
+    let sum = samples.reduce(Int64(0)) { $0 + $1.1 }
+    let complete = samples.count == v.components.count
+    progress.update(v.id, downloaded: done, total: complete ? sum : nil)
+    if complete && sum > 0 { progress.values[v.id] = min(0.999, Double(done) / Double(sum)) }
   }
   private var finalizing = Set<String>()
   private func completeIfReady(_ v: OfflineVideo) async {
@@ -687,7 +730,7 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
     else { return }
     list[i].mediaBytes = v.components.compactMap { try? OfflinePackage.size(file(v, $0)) }.reduce(
       0, +)
-    list[i].phase = .saved; list[i].error = nil; progress.values[v.id] = nil
+    list[i].phase = .saved; list[i].error = nil; progress.clear(v.id)
     for p in v.components { metrics[v.key(p)] = nil }
     save(); let row = list[i];
     Task { await refreshExtras(row, mode: row.includeExtras == true ? .all : .minimal) };
@@ -711,7 +754,10 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
         do {
           result = try await OfflinePieceWriter.shared.accept(work, staged, slice: slice)
         } catch OfflinePieces.Failure.changed {
-          try await OfflinePieceWriter.shared.clear(work); throw ServiceError("缓存文件版本已变化，请重试")
+          // Restart this component once as a full transfer, keeping its verified siblings.
+          try await OfflinePieceWriter.shared.clear(work)
+          metrics[key] = nil
+          result = .whole
         }
         try await OfflineExtras.authorize(v)
         guard let (now, _) = lookup(key), list[now].token == v.token else { return }
@@ -741,8 +787,26 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
         }
         try await OfflinePieceWriter.shared.clear(work)
       }
+      if let bytes = try? OfflinePackage.size(file(v, c)) {
+        metrics[key] = (bytes, bytes)
+        publishProgress(v)
+      }
       await completeIfReady(v)
     } catch { failed(key, error.localizedDescription) }
+  }
+  fileprivate func restartRange(_ key: String, task: URLSessionDownloadTask) {
+    guard matches(key, task.taskIdentifier), let (i, part) = lookup(key),
+      let request = task.originalRequest, let url = request.url,
+      let raw = request.value(forHTTPHeaderField: "Referer"), let ref = URL(string: raw),
+      !(list[i].fullTracks ?? []).contains(part) else {
+      transferFailed(key, task: task.taskIdentifier, "缓存范围已变化")
+      return
+    }
+    let backups = attempts.removeValue(forKey: key)?.remaining ?? []
+    metrics[key] = nil
+    list[i].fullTracks = (list[i].fullTracks ?? []) + [part]
+    save()
+    launch(key, urls: ([url] + backups)[...], ref: ref, paused: list[i].phase == .paused)
   }
   fileprivate func transferFailed(_ key: String, task: Int, _ message: String) {
     guard let done = try? SleepExitFence.shared.enter() else { return }; defer { done() }
@@ -802,7 +866,7 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
     guard let (i, _) = lookup(key) else { return }
     list[i].phase = .failed
     list[i].error = message
-    progress.values[list[i].id] = nil
+    progress.clear(list[i].id)
     save()
   }
   func suspendOtherOwners(_ owner: String) async {
@@ -817,7 +881,7 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
       guard let key = task.taskDescription, let (i, _) = lookup(key), list[i].cacheOwner != owner,
         list[i].phase == .transferring || list[i].phase == .paused
       else { continue }; if task.state == .running { task.suspend() }
-      if list[i].phase != .paused { list[i].phase = .paused; changed = true }
+      if list[i].phase != .paused { progress.pause(list[i].id); list[i].phase = .paused; changed = true }
     }
     for row in list where row.cacheOwner != owner { extraTasks[row.token]?.cancel() }
     if changed { save() }
@@ -853,6 +917,7 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
     {
       list[i].phase = .failed; save(); await start(list[i]); return
     }
+    progress.pause(v.id)
     list[i].phase = resume ? .transferring : .paused
     save()
   }
@@ -895,7 +960,7 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
         if FileManager.default.fileExists(atPath: dir.path) {
           try FileManager.default.removeItem(at: dir)
         }
-        progress.values[v.id] = nil
+        progress.clear(v.id)
         erased.insert(v.token)
       } catch {
         let note = "未能移除缓存：" + error.localizedDescription
@@ -1148,6 +1213,39 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
     else { throw ServiceError("音频缓存已不可用") }
     return OfflineAudioLease(url: url, token: row.token, files: files, quality: row.audioQuality,
       cover: extraDirectory(row).appendingPathComponent("cover.jpg"))
+  }
+  /// Returns a temporary file owned by the caller. Cancel the calling task to discard the export.
+  func export(_ v: OfflineVideo, format: OfflineExportFormat,
+    progress: @escaping @MainActor (Double) -> Void = { _ in }) async throws -> URL {
+    func authorized() async throws -> OfflineVideo {
+      try Task.checkCancellation()
+      let owner = try await AccountJar.shared.localOwner(.role(.video)) ?? ""
+      guard let row = list.first(where: { $0.token == v.token }), Self.valid(row), row.phase == .saved,
+        !row.isAudioOnly, !removingTokens.contains(row.token), row.matchesOwner(owner)
+      else { throw ServiceError("当前账号没有可导出的视频缓存") }
+      return row
+    }
+    let row = try await authorized()
+    progress(0)
+    let lease = try await OfflineMediaStore.shared.files(row, app: directory, pinLocal: true)
+    defer { withExtendedLifetime(lease) {} }
+    let parts = try row.components.map { key -> (String, URL) in
+      guard let file = lease.files[key] else { throw ServiceError("缓存文件缺失") }
+      return (key, file)
+    }
+    let asset = try await OfflineExport.asset(parts)
+    _ = try await authorized()
+    let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      .appendingPathExtension(format.rawValue)
+    do {
+      try await OfflineExport.write(asset, to: output, format: format, progress: progress)
+      _ = try await authorized()
+      progress(1)
+      return output
+    } catch {
+      try? FileManager.default.removeItem(at: output)
+      throw error
+    }
   }
   func playerItem(_ v: OfflineVideo) async throws -> AVPlayerItem {
     guard Self.valid(v), v.phase == .saved else { throw ServiceError("媒体未就绪") }

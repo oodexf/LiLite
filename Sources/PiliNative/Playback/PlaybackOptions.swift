@@ -66,7 +66,11 @@ enum PlaybackOption {
   }
   static func supportsOfflineVideo(_ s: DashStream) -> Bool { supportsVideo(s) }
   static func chooseOfflineVideo(_ streams: [DashStream]) -> DashStream? {
-    choose(streams.filter(supportsOfflineVideo))
+    let highest = UserDefaults.standard.bool(forKey: OfflineSelection.highestBitrateKey)
+    return streams.filter(supportsOfflineVideo).min {
+      OfflineSelection.preferred(NetworkMediaRules.family($0.codecs), $0.bandwidth,
+        over: NetworkMediaRules.family($1.codecs), $1.bandwidth, highest: highest)
+    }
   }
   static func chooseVideo(_ streams: [DashStream]) -> DashStream? {
     choose(streams.filter(supportsVideo))
