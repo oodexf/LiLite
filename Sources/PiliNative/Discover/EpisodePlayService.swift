@@ -19,20 +19,29 @@ extension BiliAPI {
     } else {
       user = try await AccountJar.shared.current(.role(.video))?.id ?? ""
     }
+    let resolver = RegionResolverSettings.current()
+    if e.areaLimited && (course || resolver.endpoint == nil) { throw ServiceError("所在地区暂不支持播放") }
+    let requestedQuality = quality
+    var usedResolver = false
     func request(_ quality: Int) async throws -> EpisodePlayPayload.Info {
       let reply = try await episodePlayBody(e, course: course, language: language, owner: user, quality: quality)
       let envelope = try EpisodePlayPayload(reply.data, legacy: reply.legacy)
       var info: EpisodePlayPayload.Info
       switch envelope.route {
       case .play(let value): info = value
-      case .unavailable(let reason): throw ServiceError(reason)
+      case .unavailable(let reason):
+        guard !course, !e.preview, !reply.preview, !e.otherDenial, resolver.endpoint != nil,
+          quality == requestedQuality, RegionResolverPolicy.areaDenied(reply.data) else { throw ServiceError(reason) }
+        usedResolver = true
+        info = try await AccountJar.shared.resolveRegion(resolver, episode: e.id, cid: e.cid,
+          quality: quality, language: language, owner: user)
       }
       info.preview = info.preview || reply.preview
       guard (try await AccountJar.shared.current(.role(.video))?.id ?? "") == user else { throw ServiceError("视频账号已切换") }
       return info
     }
     var info = try await request(quality)
-    if let dash = info.dash, let missing = dash.missingBelowHighest((info.support_formats ?? []).map(\.quality)) {
+    if !usedResolver, let dash = info.dash, let missing = dash.missingBelowHighest((info.support_formats ?? []).map(\.quality)) {
       do {
         let extra = try await request(missing)
         if extra.preview == info.preview, extra.cur_language == info.cur_language, let added = extra.dash { info.dash = dash.mergingVideo(added) }
