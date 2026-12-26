@@ -107,6 +107,7 @@ struct ProfileQuickActions: View {
       if !NavigationLayout.read(pageLayout).tabs.contains(.home) {
         NavigationLink { DeferredPage { SearchView() } } label: { Label("搜索", systemImage: "magnifyingglass") }
       }
+      NavigationLink { DeferredPage { ScanView() } } label: { Label("扫一扫", systemImage: "qrcode.viewfinder") }
       if let uid = accounts.state.active {
         NavigationLink { DeferredPage { MyReplies(uid: uid) } } label: { Label("我的评论", systemImage: "text.bubble") }
         Button(anonymous ? "退出无痕模式" : "进入无痕模式", systemImage: anonymous ? "eye" : "eye.slash") {
