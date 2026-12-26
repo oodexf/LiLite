@@ -1296,7 +1296,8 @@ final class PlayerModel: ObservableObject {
   func generateSubtitles(locale: Locale = Locale(identifier: "zh-CN"),
     progress: @escaping @Sendable (SubtitleGenerationProgress) -> Void = { _ in }) async throws {
     guard speechWork == nil else { throw ServiceError("正在生成字幕") }
-    guard ready, let key = speechKey, let reference, let url = selectedAudioStream?.originals.first,
+    guard ready, let key = speechKey, let reference, let playing = selectedAudioStream,
+      let url = dash?.speechURL(language: spokenLanguage, playing: playing),
       url.scheme == "https" else { throw ServiceError("当前视频没有可供识别的独立音轨") }
     let limit = key.preview ? duration : nil
     if let limit, !limit.isFinite || limit <= 0 { throw ServiceError("请等试看时长加载完成") }

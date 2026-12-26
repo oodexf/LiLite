@@ -161,6 +161,13 @@ struct DashFormats: Decodable {
   private(set) var video: [DashStream]
   let audio: [DashStream]?
   let advertisedAudio: Bool
+  // Each playurl response belongs to one cur_language. Keep its ordinary audio separate
+  // from the Dolby and lossless collections for speech recognition only.
+  private let speechAAC: DashStream?
+  func speechURL(language: String?, playing: DashStream) -> URL? {
+    guard selectedLanguage == language else { return nil }
+    return speechAAC?.originals.first ?? playing.originals.first
+  }
   private struct Stream: Decodable {
     let value: DashStream?
     init(from d: Decoder) throws { value = try? DashStream(from: d) }
@@ -172,6 +179,10 @@ struct DashFormats: Decodable {
     let c = try decoder.container(keyedBy: Keys.self)
     video = try c.decode([Stream].self, forKey: .video).compactMap(\.value)
     let base = try c.decodeIfPresent([Stream].self, forKey: .audio) ?? []
+    speechAAC = base.compactMap(\.value).filter {
+      $0.bandwidth > 0 && ["mp4a.40.2", "mp4a.40.5", "mp4a.40.29"].contains($0.codecs.lowercased())
+        && !$0.originals.isEmpty
+    }.min { $0.bandwidth < $1.bandwidth }
     let lossless = try c.decodeIfPresent(Flac.self, forKey: .flac)?.audio
     let surround = try c.decodeIfPresent(Dolby.self, forKey: .dolby)?.audio ?? []
     advertisedAudio = !base.isEmpty || lossless != nil || !surround.isEmpty
