@@ -152,6 +152,18 @@ actor MediaBufferWindow {
     }
     forecasts[lane] = Forecast(id: id, start: start, end: end, task: task)
   }
+  // Fast forward can revisit earlier DASH segments. A future offset relative to
+  // this request may already be in history. Keep speculative scans read-only.
+  private func nextCached(_ lane: Int, from cursor: Int64, until end: Int64) -> Range<Int64>? {
+    var next: Range<Int64>?
+    for parts in [history, forward] {
+      for part in parts where part.lane == lane && part.end > cursor && part.start < end {
+        if part.start <= cursor { return cursor..<min(end, part.end) }
+        if part.start < (next?.lowerBound ?? end) { next = part.start..<min(end, part.end) }
+      }
+    }
+    return next
+  }
   private func warm(_ lane: Int, from start: Int64, end: Int64, id: UUID, fetch: Fetch) async {
     guard forecasts[lane]?.id == id else { return }
     defer { if forecasts[lane]?.id == id { forecasts[lane] = nil } }
@@ -160,14 +172,12 @@ actor MediaBufferWindow {
     while cursor < end && !Task.isCancelled && !stopped && forecasts[lane]?.id == id
       && ProcessInfo.processInfo.systemUptime < timeout
     {
-      if let existing = forward.last(where: {
-        $0.lane == lane && $0.start <= cursor && cursor < $0.end
-      }) {
-        cursor = existing.end
+      let next = nextCached(lane, from: cursor, until: end)
+      if let next, next.lowerBound == cursor {
+        cursor = next.upperBound
         continue
       }
-      let next = forward.filter { $0.lane == lane && $0.start > cursor }.map(\.start).min() ?? end
-      let hi = cursor + min(512 * 1024, min(next, end) - cursor)
+      let hi = cursor + min(512 * 1024, (next?.lowerBound ?? end) - cursor)
       do {
         let data = try await fetch(cursor, hi - 1)
         guard !Task.isCancelled, !stopped, forecasts[lane]?.id == id, data.count == Int(hi - cursor)
@@ -215,7 +225,9 @@ actor MediaBufferWindow {
       // Foreground reads win over speculative requests, including after a seek.
       cancelForecast(lane)
       let chunk: Int64 = 2 * 1024 * 1024
-      let endDemand = cursor + min(end - cursor, parallel ? 2 * chunk : chunk)
+      // Stop at the next resident byte so a gap fill cannot replace a larger cached part.
+      let upper = cursor + min(end - cursor, parallel ? 2 * chunk : chunk)
+      let endDemand = nextCached(lane, from: cursor, until: upper)?.lowerBound ?? upper
       let gen = generation
       // Release the bytes AVPlayer is waiting for as soon as they arrive. Read-ahead is a
       // separate cancellable request; even a tiny audio fragment must not wait for 512 KiB more.
