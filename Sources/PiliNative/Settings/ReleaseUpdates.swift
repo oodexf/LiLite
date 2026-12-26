@@ -63,11 +63,13 @@ import SwiftUI
 struct VersionPanel: View {
   @ObservedObject private var updates = ReleaseUpdates.shared
   @AppStorage(ReleaseUpdates.enabledKey) private var automatic = true
+  @State private var installIssue: String?
   var body: some View {
     Form {
       Section {
         LabeledContent("轻哩 LiLite", value: UpstreamRelease.pinned)
       }
+      SigningSection()
       Section {
         Toggle("提醒新版本", isOn: $automatic).settingAnchor("VersionPanel/提醒新版本")
         Button { Task { await updates.check(automatic: false) } } label: {
@@ -94,6 +96,18 @@ struct VersionPanel: View {
             Text(verbatim: notes).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
           }
           Link("在 GitHub 查看版本", destination: release.page)
+          if release.newer, TrollStoreLink.available {
+            ForEach(release.packages, id: \.self) { name in
+              Button("用 TrollStore 安装 " + name) {
+                installIssue = nil
+                Task {
+                  do { try await InstallationLinks.openInstaller(release, package: name) }
+                  catch { installIssue = error.localizedDescription }
+                }
+              }
+            }
+          }
+          if let installIssue { Text(installIssue).font(.footnote).foregroundStyle(.red) }
         }
         .transition(.opacity)
       }
@@ -116,5 +130,64 @@ struct UpdatePrompt: ViewModifier {
         Button("关闭自动提醒") { enabled = false }
         Button("稍后", role: .cancel) {}
       } message: { item in Text(item.tag_name + "\n" + String((item.body ?? "").prefix(400))) }
+  }
+}
+
+/// TrollStore answers the apple-magnifier scheme; only then offer one-tap install.
+@MainActor enum TrollStoreLink {
+  static var available: Bool { URL(string: "apple-magnifier://").map(UIApplication.shared.canOpenURL) ?? false }
+}
+
+/// 签名到期提醒 (1.0.71): only for packages that carry a provisioning profile (AltStore, SideStore,
+/// developer builds). TrollStore installs have none and never expire, so the section stays hidden.
+private struct SigningSection: View {
+  @State private var profile = InstallationProfile.current()
+  @State private var frequency = SigningReminder.frequency
+  @State private var busy = false
+  @State private var issue: String?
+  var body: some View {
+    if let profile {
+      Section {
+        LabeledContent("签名类型", value: kind(profile.kind))
+        LabeledContent("到期时间") {
+          Text(profile.expires.formatted(date: .abbreviated, time: .shortened)).monospacedDigit()
+            .foregroundStyle(profile.expires.timeIntervalSinceNow < 3 * 86400 ? .orange : .secondary)
+        }
+        Picker("到期提醒", selection: Binding(get: { frequency }, set: { change($0) })) {
+          Text("关闭").tag(SigningReminder.Frequency.off)
+          Text("提前一天提醒一次").tag(SigningReminder.Frequency.once)
+          Text("最后三天每天一次").tag(SigningReminder.Frequency.daily)
+          Text("最后三天每天两次").tag(SigningReminder.Frequency.twiceDaily)
+        }.disabled(busy).settingAnchor("VersionPanel/签名到期提醒")
+        ForEach(InstallationLinks.refreshApps, id: \.self) { app in
+          Button(app == .altstore ? "打开 AltStore 续签" : "打开 SideStore 续签") {
+            Task { do { try await InstallationLinks.open(app) } catch { issue = error.localizedDescription } }
+          }
+        }
+        if let issue { Text(issue).font(.footnote).foregroundStyle(.red) }
+      } header: {
+        Text("签名")
+      } footer: {
+        Text("到期时间读自安装包里的描述文件，仅供参考。到期后轻哩会无法打开，请在 AltStore、SideStore 等工具里提前刷新。")
+      }
+    }
+  }
+  private func change(_ value: SigningReminder.Frequency) {
+    busy = true
+    issue = nil
+    Task {
+      do { try await SigningReminder.set(value) } catch { issue = error.localizedDescription }
+      frequency = SigningReminder.frequency
+      busy = false
+    }
+  }
+  private func kind(_ k: InstallationProfile.Kind) -> String {
+    switch k {
+    case .personal: "免费开发者账号（7 天）"
+    case .development: "开发者签名"
+    case .adHoc: "Ad Hoc"
+    case .enterprise: "企业签名"
+    case .distribution: "分发签名"
+    }
   }
 }

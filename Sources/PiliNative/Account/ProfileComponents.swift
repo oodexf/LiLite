@@ -2,7 +2,7 @@ import SwiftUI
 
 enum ProfileDestination: Hashable {
   case space(String, String), dynamics(String), relations(String, fans: Bool)
-  case history(String), later(String), favorites(String), downloads, accountUses, login
+  case history(String), later(String), favorites(String), downloads, accountUses, login, membership(String)
 }
 
 struct ProfileAvatar: View {
