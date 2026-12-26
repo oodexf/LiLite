@@ -114,6 +114,26 @@ import Foundation
     }
     await reload()
   }
+  func removeGenerated() {
+    let id = "generated:local"
+    tracks.removeAll { $0.id == id }
+    if first == id || second == id {
+      stamp = UUID()
+      selectTask?.cancel()
+      if first == id { first = nil }
+      second = nil
+      timeline = .init()
+      scripts = []
+      if first != nil { Task { await reload() } }
+    }
+  }
+  func installGenerated(_ value: GeneratedSubtitles, document: SubtitleDocument, activate: Bool) async {
+    let id = "generated:local"
+    if !activate, tracks.contains(where: { $0.id == id }) { return }
+    tracks.removeAll { $0.id == id }
+    tracks.append(.init(id: id, name: value.name, language: value.locale, ai: true, source: .local(document)))
+    if activate { await select(id) } else { await chooseDefault() }
+  }
   func add(_ data: SubtitleDocument, name: String, bytes: Int) async throws {
     guard tracks.count < 128, bytes >= 0, importBytes <= 16 * 1024 * 1024 - bytes else {
       throw ServiceError("本次播放加载的字幕文件过多")
