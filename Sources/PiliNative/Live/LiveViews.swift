@@ -191,6 +191,7 @@ struct LivePlayer: View {
   @State private var showPaid = false
   @State private var selectedMessage: LiveActionSelection?
   @State private var replyTo: LiveReplyTarget?
+  @State private var mentionText: String?
   @State private var enlarged = false
   @State private var locked = false
   @State private var startedRoom: Int64?
@@ -461,7 +462,7 @@ struct LivePlayer: View {
   }
   private func panelTitle(_ panel: RoomPanel) -> String {
     switch panel {
-    case .actions: "留言操作"
+    case .actions: selectedMessage?.sender == nil ? "留言操作" : "用户信息"
     case .ranks: "高能用户"
     case .paid: "醒目留言"
     case .paidSettings: "醒目留言设置"
@@ -504,7 +505,7 @@ struct LivePlayer: View {
   }
   private func composerBar(room: Int64) -> some View {
     HStack(spacing: 2) {
-      LiveComposer(room: room, reply: $replyTo, focusOnEntry: true)
+      LiveComposer(room: room, reply: $replyTo, mention: $mentionText, focusOnEntry: true)
       Button {
         keyboardChat = false
       } label: {
@@ -546,12 +547,18 @@ struct LivePlayer: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 6)
       }
-      LiveChatFeed(lines: visible, anchor: identity?.uid, bubbles: bubbles) { line in
+      LiveChatFeed(lines: visible, anchor: identity?.uid, bubbles: bubbles) { line, part in
         guard let room = identity?.room_id, line.room == room else { return }
         let paid = line.paidID.flatMap { id in
           chat.paid.items.first { $0.id == id && $0.uid == line.uid }
         }
-        selectedMessage = .init(line: line, paid: paid, room: room, owner: accounts.state.active)
+        let owner = accounts.state.active
+        switch line.tapTarget(part, room: room, anchor: identity?.uid, owner: owner, paid: paid) {
+        case .message: selectedMessage = .init(line: line, paid: paid, room: room, owner: owner)
+        case .sender(let sender):
+          selectedMessage = .init(line: line, paid: paid, room: room, owner: owner, sender: sender)
+        case nil: break
+        }
       }
     }
   }
@@ -641,7 +648,7 @@ struct LivePlayer: View {
       }
     }
     if let identity {
-      LiveComposer(room: identity.room_id, reply: $replyTo)
+      LiveComposer(room: identity.room_id, reply: $replyTo, mention: $mentionText)
         .id("\(identity.room_id):\(accounts.state.active ?? "")")
     } else if let resolvingError {
       Button("重新读取房间") { resolveAttempt += 1 }.accessibilityHint(resolvingError)
@@ -788,9 +795,15 @@ struct LivePlayer: View {
         if !Task.isCancelled, shield == nil { shield = fresh }
       }
   }
-  private func actions(_ selection: LiveActionSelection) -> some View {
-    LiveChatActions(selection: selection, shield:$shield) { target in
-      if target.room == identity?.room_id && target.account == accounts.state.active { replyTo = target }
+  @ViewBuilder private func actions(_ selection: LiveActionSelection) -> some View {
+    if let sender = selection.sender {
+      LiveSenderCardView(sender: sender) { text in
+        if sender.room == identity?.room_id && sender.owner == accounts.state.active { mentionText = text }
+      }
+    } else {
+      LiveChatActions(selection: selection, shield:$shield) { target in
+        if target.room == identity?.room_id && target.account == accounts.state.active { replyTo = target }
+      }
     }
   }
   private var panels: some View {

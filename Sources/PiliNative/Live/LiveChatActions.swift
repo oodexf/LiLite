@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 struct LiveActionSelection: Identifiable {
   let id = UUID()
   let line: LiveLine, paid: SuperChatMessage?, room: Int64, owner: String?
+  /// 1.0.79: the message body opens its actions; a name, medal or 主播 tag opens the sender's card.
+  var sender: LiveSender? = nil
 }
 struct LiveMessageRow: View {
   let line: LiveLine
@@ -80,9 +82,6 @@ struct LiveChatActions: View {
         Section {
           Text(line.name).font(.headline)
           Text(line.text)
-        }
-        if let uid = line.uid, uid > 0 {
-          NavigationLink("查看发送者主页") { DeferredPage { CreatorSpace(mid: uid, name: line.name) } }
         }
         if let to = line.repliedUID, let name = line.repliedName {
           NavigationLink("被回复者 @" + name) { CreatorSpace(mid: to, name: name) }
