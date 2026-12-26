@@ -186,7 +186,7 @@ import SwiftUI
               defer { budget.stop() }
               try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
               PlaybackSleepTimer.shared.bind(p, item: item, live: true)
-              systemMedia.bind(p, title: roomMetadata)
+              systemMedia.bind(p, title: roomMetadata, handoff: .live(room))
               player = p
               if onlyAudio {
                 audioRenderObserver = item.observe(\.tracks, options:[.initial,.new]) { [weak self,weak item] _,_ in

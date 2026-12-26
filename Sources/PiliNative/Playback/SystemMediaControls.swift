@@ -27,7 +27,9 @@ struct SystemMediaTitle {
   private var play: (() -> Void)?, pause: (() -> Void)?, seek: ((Double) -> Void)?
   private var next: (() -> Void)?, previous: (() -> Void)?
   private var like: (() -> Void)?
-  private var skipSeconds = 10
+  private let skipSeconds = 15
+  private var handoff: PlaybackHandoff?
+  private var activity: NSUserActivity?
   private var rateObservation: AnyCancellable?
   private var defaultsObservation: NSObjectProtocol?
   private var timer: Any?, targets: [(MPRemoteCommand, Any)] = []
@@ -48,7 +50,7 @@ struct SystemMediaTitle {
     _ player: any PlaybackEngine, title: SystemMediaTitle, video: Bool = true,
     play: (() -> Void)? = nil, pause: (() -> Void)? = nil,
     seek: ((Double) -> Void)? = nil, next: (() -> Void)? = nil, previous: (() -> Void)? = nil,
-    like: (() -> Void)? = nil
+    like: (() -> Void)? = nil, handoff: PlaybackHandoff? = nil
   ) {
     let held = ownsSession && self.player === player
     close(reselect: !held)
@@ -66,7 +68,7 @@ struct SystemMediaTitle {
     self.next = next
     self.previous = previous
     self.like = like
-    skipSeconds = video ? 10 : 15
+    self.handoff = handoff
     let token = stamp
     enabled = temporaryEnabled ?? (UserDefaults.standard.object(forKey: Self.key) as? Bool ?? true)
     if held && enabled { adopt() }
@@ -213,6 +215,16 @@ struct SystemMediaTitle {
   }
   func publish() {
     guard ownsSession, enabled, let player else { return }
+    if let url = handoff?.url(player.currentTime().seconds), activity?.webpageURL != url {
+      let a = activity ?? NSUserActivity(activityType: PlaybackHandoff.type)
+      a.title = title.title
+      a.webpageURL = url
+      a.isEligibleForHandoff = true
+      a.isEligibleForSearch = false
+      a.isEligibleForPublicIndexing = false
+      if activity == nil { activity = a; a.becomeCurrent() }
+      a.needsSave = true
+    }
     var info: [String: Any] = [
       MPMediaItemPropertyTitle: title.title,
       MPNowPlayingInfoPropertyIsLiveStream: title.live,
@@ -231,6 +243,8 @@ struct SystemMediaTitle {
   }
   private func resign() {
     guard ownsSession else { return }
+    activity?.invalidate()
+    activity = nil
     Self.current = nil
     commands = UUID()
     coverTask?.cancel()

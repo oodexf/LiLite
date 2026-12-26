@@ -309,7 +309,8 @@ final class PlayerModel: ObservableObject {
     guard gen == generation, !Task.isCancelled else { return }
     activeVideoOwner = owner
     upscale.begin(id: bvid + ":" + String(cid), anime: false)
-    setupSystemMedia(mediaTitle ?? .init(title: bvid), step: step)
+    setupSystemMedia(mediaTitle ?? .init(title: bvid), step: step, handoff: .video(bvid, cid),
+      bvid: bvid, user: user)
     timeline.reset(.init(bvid: bvid, aid: aid, cid: cid))
     history.begin(uid: reporter, fields: ["bvid": bvid, "cid": "\(cid)", "type": "3"])
     restorePageOrStart(memory: PlaybackMemory.id(cid, account: user), owner: owner,
@@ -472,7 +473,8 @@ final class PlayerModel: ObservableObject {
     upscale.begin(
       id: (course ? "course:" : "ep:") + String(e.id),
       anime: !course && [1, 4].contains(seasonType ?? 0))
-    setupSystemMedia(.init(title: e.label, cover: e.cover.flatMap(httpsURL)), step: step)
+    setupSystemMedia(.init(title: e.label, cover: e.cover.flatMap(httpsURL)), step: step,
+      handoff: course ? nil : .episode(e.id), bvid: e.bvid, user: user)
     timeline.reset(.init(bvid: e.bvid, aid: e.aid, cid: e.cid))
     history.begin(uid: reporter, fields: historyFields)
     restorePageOrStart(memory: PlaybackMemory.id(e.cid, account: user), owner: episodeOwner,
@@ -1271,7 +1273,19 @@ final class PlayerModel: ObservableObject {
       await captions.offer(list,authorize:{guard (try await AccountJar.shared.current()?.id ?? "")==owner else{throw ServiceError("字幕账号已切换")}})
     }catch{if gen==generation && !Task.isCancelled{captions.issue=error.localizedDescription}}}
   }
-  private func setupSystemMedia(_ title: SystemMediaTitle, step: ((Bool) -> Void)?) {
+  private func setupSystemMedia(_ title: SystemMediaTitle, step: ((Bool) -> Void)?,
+    handoff: PlaybackHandoff?, bvid: String, user: String?) {
+    var like: (() -> Void)?
+    if let user, let request = try? PlaybackSocialRequest.like(
+      .init(bvid: bvid, aid: nil, episode: nil, copyright: nil), on: true) {
+      let gen = generation
+      like = { [weak self] in
+        Task { @MainActor in
+          guard self?.generation == gen else { return }
+          try? await BiliAPI.shared.submit(request.path, request.fields, expectedAccount: user)
+        }
+      }
+    }
     systemMedia.bind(
       engine, title: title,
       play: { [weak self] in
@@ -1282,7 +1296,7 @@ final class PlayerModel: ObservableObject {
         self?.engine.pause()
         self?.playing = false
       }, seek: { [weak self] in self?.seek($0) }, next: step.map { change in { change(true) } },
-      previous: step.map { change in { change(false) } })
+      previous: step.map { change in { change(false) } }, like: like, handoff: handoff)
   }
   func toggle() {
     VideoScenePause.shared.userIntent(engine)

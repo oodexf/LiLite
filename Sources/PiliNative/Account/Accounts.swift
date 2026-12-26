@@ -14,6 +14,7 @@ struct Identity: Codable, Identifiable {
   var header: String {
     WebCookieJar.header(WebCookieJar.root(cookies, responseCookies ?? []))
   }
+  var alertSession: String? { WebCookieJar.root(cookies, responseCookies ?? [])["SESSDATA"] }
   var csrf: String? { WebCookieJar.root(cookies, responseCookies ?? [])["bili_jct"] }
   var siteDeviceID: String? { WebCookieJar.root(cookies, responseCookies ?? [])["buvid3"] }
   var webCookies: [HTTPCookie] {
@@ -74,6 +75,7 @@ actor AccountJar {
   }
   private func persist(_ s: State) throws {
     let done = try SleepExitFence.shared.enter(); defer { done() }
+    try MessageAlerts.reconcile(s.accounts.first { $0.id == s.active })
     let bytes = try JSONEncoder().encode(s)
     let attr = [kSecValueData as String: bytes] as CFDictionary
     var status = SecItemUpdate(fields as CFDictionary, attr)
@@ -411,6 +413,7 @@ actor AccountJar {
   }
   func clearForLocalReset() throws {
     let done = try SleepExitFence.shared.enter(); defer { done() }
+    try MessageAlerts.disable()
     let code = SecItemDelete(fields as CFDictionary)
     guard code == errSecSuccess || code == errSecItemNotFound else { throw ServiceError("无法清除本机账号") }
     cached = State(); temporaryPrivateOwner = nil; packGeneration &+= 1
