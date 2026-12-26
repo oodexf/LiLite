@@ -61,6 +61,8 @@ extension BiliAPI {
 struct LiveComposer: View {
   let room: Int64
   @Binding var reply: LiveReplyTarget?
+  /// "@名字 " from a sender's card, appended to the draft.
+  var mention: Binding<String?> = .constant(nil)
   var focusOnEntry=false
   @State private var focusCount=0
   @State private var selection:NSRange?
@@ -124,7 +126,12 @@ struct LiveComposer: View {
         .piliGlassButton(prominent: true).buttonBorderShape(.circle).controlSize(.regular)
         .accessibilityLabel("发送")
         .disabled(chosen == nil && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-      }.onAppear{if focusOnEntry{focusCount += 1}}.onChange(of: reply) { _, target in
+      }.onAppear{if focusOnEntry{focusCount += 1}}.onChange(of: mention.wrappedValue) { _, value in
+        guard let value else { return }
+        mention.wrappedValue = nil
+        if !text.hasSuffix(value) { text += value }
+        focusCount += 1
+      }.onChange(of: reply) { _, target in
         if target != nil {
           chosen = nil
           focusCount += 1

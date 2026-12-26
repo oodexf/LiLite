@@ -139,7 +139,7 @@ struct LiveChatFeed: View {
   let anchor: Int64?
   /// Lines drawn on their own dark bubbles, for chat laid over the picture.
   var bubbles = false
-  let select: (LiveLine) -> Void
+  let select: (LiveLine, LiveTapPart) -> Void
   @State private var reading = false
   @State private var unseen = 0
   @State private var lastSeen: UUID?
@@ -148,11 +148,9 @@ struct LiveChatFeed: View {
       ScrollView {
         LazyVStack(alignment: .leading, spacing: bubbles ? 6 : 8) {
           ForEach(lines) { line in
-            Button { select(line) } label: {
-              LiveChatLine(line: line, anchor: anchor, bubble: bubbles)
-            }
-            .buttonStyle(.plain)
-            .id(line.id)
+            // Only the name, medal, tag and message answer; the blank rest of the row does not.
+            LiveChatLine(line: line, anchor: anchor, bubble: bubbles) { select(line, $0) }
+              .id(line.id)
           }
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
@@ -196,14 +194,17 @@ struct LiveChatLine: View {
   let line: LiveLine
   var anchor: Int64? = nil
   var bubble = false
+  var tap: ((LiveTapPart) -> Void)? = nil
   @AppStorage("live.medal") private var showMedal = true
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 5) {
       if let anchor, anchor == line.uid {
         LiveTag(text: "主播", color: Color(red: 1, green: 0.42, blue: 0.6))
+          .onTapGesture { tap?(.anchor) }.accessibilityAddTraits(tap == nil ? [] : .isButton)
       }
       if showMedal, let medal = line.medal {
         LiveMedal(text: medal)
+          .onTapGesture { tap?(.medal) }.accessibilityAddTraits(tap == nil ? [] : .isButton)
       }
       message
     }
@@ -212,23 +213,37 @@ struct LiveChatLine: View {
       if bubble { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.black.opacity(0.32)) }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .contentShape(Rectangle())
+  }
+  /// The name is a link, so one wrapped Text can tell a tap on the name from one on the message.
+  private static let senderLink = URL(string: "pilinative-live://sender")!
+  private func nameLabel(_ name: String) -> AttributedString {
+    var label = AttributedString(name)
+    if tap != nil { label.link = Self.senderLink }
+    return label
   }
   @ViewBuilder private var message: some View {
     let name = line.name + (line.repliedName.map { " 回复 @" + $0 } ?? "") + "："
     if line.emote != nil || !line.inlineEmotes.isEmpty {
       HStack(alignment: .firstTextBaseline, spacing: 2) {
         Text(name).foregroundStyle(.white.opacity(0.55))
+          .onTapGesture { tap?(.nickname) }
         ReplyRichText(nodes: LiveMessageRow(line: line).nodes, permitsPreview: false)
           .foregroundStyle(.white.opacity(0.93))
+          .onTapGesture { tap?(.body) }
       }
       .font(.system(size: 14))
     } else {
-      (Text(name).foregroundColor(.white.opacity(0.55))
-        + Text(line.text).foregroundColor(line.highlight ? Color(red: 1, green: 0.78, blue: 0.35) : .white.opacity(0.93)))
+      (Text(nameLabel(name)) + Text(line.text).foregroundColor(line.highlight ? Color(red: 1, green: 0.78, blue: 0.35) : .white.opacity(0.93)))
         .font(.system(size: 14))
+        .tint(.white.opacity(0.55)).foregroundColor(.white.opacity(0.55))
         .lineSpacing(2)
         .fixedSize(horizontal: false, vertical: true)
+        .environment(\.openURL, OpenURLAction { url in
+          guard url == Self.senderLink else { return .systemAction }
+          tap?(.nickname)
+          return .handled
+        })
+        .onTapGesture { tap?(.body) }
     }
   }
 }
