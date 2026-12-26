@@ -244,6 +244,7 @@ struct SettingsView: View {
   @Environment(\.accessibilityVoiceOverEnabled) private var settingsVoiceOver
   init(allowSplit: Bool = true) { self.allowSplit = allowSplit }
   @AppStorage("discovery.pgcTimeline") private var timeline = true
+  @AppStorage(OfflineSelection.highestBitrateKey) private var highestBitrate = false
   @AppStorage("creator.shop") private var shop = false
   @AppStorage("appearance") var appearance = "system"
   @AppStorage("accent") var accent = "rose"
@@ -376,6 +377,9 @@ struct SettingsView: View {
           Text("每天打开应用时为大会员账号领取一次每日经验，成功后会提示。账号切换与退出在顶部的账号卡片里。")
         }
         Section("存储与备份") {
+          SettingToggle(title: "离线缓存优先最高码率", symbol: "arrow.down.circle.fill", color: .green,
+            isOn: $highestBitrate)
+            .settingAnchor("SettingsView/离线缓存优先最高码率")
           NavigationLink { DeferredPage { ArtworkCacheSettings() } } label: { Label("图片缓存", systemImage: "photo.stack.fill").labelStyle(SettingsIconLabelStyle(color: .pink)) }.settingAnchor("SettingsView/图片缓存")
           NavigationLink { DeferredPage { WebBackup() } } label: { Label("WebDAV 备份", systemImage: "icloud.fill").labelStyle(SettingsIconLabelStyle(color: .blue)) }.settingAnchor("SettingsView/WebDAV 备份")
           NavigationLink { DeferredPage { DataPackPanel() } } label: { Label("本地数据包", systemImage: "externaldrive.fill").labelStyle(SettingsIconLabelStyle(color: .gray)) }.settingAnchor("SettingsView/本地数据包")

@@ -235,6 +235,7 @@ SettingsView/动态筛选
 SettingsView/图片与实况照片
 SettingsView/图片叠加色
 SettingsView/图片缓存
+SettingsView/离线缓存优先最高码率
 SettingsView/外观模式
 SettingsView/字体与字号
 SettingsView/客户端设备标识
@@ -308,6 +309,8 @@ TypographyPanel/字重
 TypographyPanel/系统默认
 TypographyPanel/选择已安装字体
 VODLineSettings/优先线路
+VODLineSettings/多线程加速
+VODLineSettings/自定义线路
 VODLineSettings/进入时测速
 VODLineSettings/选择最快
 VODLineSettings/音频单独选线

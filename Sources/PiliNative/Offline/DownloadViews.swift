@@ -5,6 +5,7 @@ struct DownloadsView: View { var body: some View { OfflineShelfView() } }
 struct DownloadRow: View {
   let v: OfflineVideo, play: (OfflineVideo) -> Void
   private let downloads = Downloads.shared
+  @State private var exporting: OfflineExportFormat?
   private var playable: Bool { v.cacheOwner != nil && v.phase == .saved }
   var body: some View {
     HStack(alignment: .top, spacing: 12) {
@@ -37,6 +38,12 @@ struct DownloadRow: View {
             Button(m.rawValue, systemImage: m.menuSymbol) { Task { await downloads.refreshExtras(v, mode: m) } }
           }
           NavigationLink { DeferredPage { OfflineMarkerList(v: v) } } label: { Label("查看缓存片段", systemImage: "forward.end") }
+          if !v.isAudioOnly {
+            Menu {
+              Button("MP4") { exporting = .mp4 }
+              Button("MOV") { exporting = .mov }
+            } label: { Label("无损导出", systemImage: "square.and.arrow.up.on.square") }
+          }
         } label: {
           Image(systemName: "ellipsis").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
             .frame(width: 28, height: 36).contentShape(Rectangle())
@@ -48,6 +55,7 @@ struct DownloadRow: View {
     .contentShape(Rectangle())
     .onTapGesture { if playable { play(v) } }
     .animation(.easeOut(duration: 0.2), value: v.phase)
+    .sheet(item: $exporting) { OfflineExportSheet(video: v, format: $0) }
   }
   @ViewBuilder private var status: some View {
     if v.cacheOwner == nil {
@@ -66,7 +74,10 @@ struct DownloadRow: View {
         TransferIndicator(video: v)
       case .paused:
         HStack(spacing: 8) {
-          Text("已暂停").font(.caption).foregroundStyle(.secondary)
+          VStack(alignment: .leading, spacing: 2) {
+            Text("已暂停").font(.caption).foregroundStyle(.secondary)
+            OfflineTransferLine(video: v, paused: true)
+          }
           Spacer(minLength: 0)
           Button { Task { await downloads.pause(v) } } label: {
             Image(systemName: "play.circle.fill").font(.title3).symbolRenderingMode(.hierarchical)
@@ -96,8 +107,13 @@ private struct TransferIndicator: View {
     let downloads = Downloads.shared
     let value = downloads.progress.values[video.id] ?? 0
     HStack(spacing: 8) {
-      ProgressView(value: value).tint(.accentColor)
-      Text("\(Int((value * 100).rounded()))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+      VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 8) {
+          ProgressView(value: value).tint(.accentColor)
+          Text("\(Int((value * 100).rounded()))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        }
+        OfflineTransferLine(video: video)
+      }
       Button { Task { await downloads.pause(video) } } label: {
         Image(systemName: "pause.circle.fill").font(.title3).symbolRenderingMode(.hierarchical)
       }.accessibilityLabel("暂停")
