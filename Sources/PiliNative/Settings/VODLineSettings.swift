@@ -8,6 +8,9 @@ struct VODLineSettings: View {
   @AppStorage(VODLine.key) private var selected = VODLine.backupUrl.rawValue
   @AppStorage(VODLine.audioKey) private var independent = false
   @AppStorage(VODLine.testKey) private var testing = true
+  @AppStorage(VODAcceleration.key) private var acceleration = 0
+  @AppStorage(VODLine.customKey) private var customHost = ""
+  @AppStorage(VODLine.customAudioKey) private var customAudioHost = ""
   @State private var run = 0
   @State private var states: [VODLine: Result] = [:]
   @State private var issue: String?
@@ -56,6 +59,28 @@ struct VODLineSettings: View {
         if testing, let issue { Text(issue).foregroundStyle(.red) }
         else { Text("音频单独选线时优先使用服务提供的地址。测速每条线路最多读取 256 KB") }
       }
+      Section {
+        Picker(selection: $acceleration) {
+          Text("关闭").tag(0)
+          Text("自动").tag(-1)
+          Text("4 线程").tag(4)
+          Text("8 线程").tag(8)
+          Text("16 线程").tag(16)
+        } label: {
+          Label("多线程加速", systemImage: "bolt.horizontal")
+        }.settingAnchor("VODLineSettings/多线程加速")
+      } footer: {
+        Text("在线点播时把每段视频分块，从多个节点同时下载再拼起来，适合单个节点慢的网络。「自动」按处理器核心数用 4–16 个线程。直播、投屏、离线缓存、仅音频和 AirPlay 时不启用；出错会自动回到普通下载。")
+      }
+      Section {
+        hostField("视频", text: $customHost)
+          .settingAnchor("VODLineSettings/自定义线路")
+        if independent { hostField("音频", text: $customAudioHost) }
+      } header: {
+        Text("自定义线路")
+      } footer: {
+        Text("填一个 HTTPS 域名（例如 upos-sz-mirrorali.bilivideo.com），会排在优先线路前面，连不上时回到原来的线路。注意：带签名的媒体地址会发给这个域名，只填你信任的 CDN。")
+      }
       Section("优先线路") {
         let peak = states.values.compactMap { if case .measured(let n) = $0 { n } else { nil } }.max() ?? 0
         ForEach(VODLine.allCases) { line in
@@ -98,6 +123,19 @@ struct VODLineSettings: View {
         guard testing, run >= 0 else { return }
         await measure()
       }
+  }
+  /// A host field that says at once whether the value can be used.
+  private func hostField(_ title: String, text: Binding<String>) -> some View {
+    let value = text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    let valid = value.isEmpty || VODLine.customHost(value) != nil
+    return VStack(alignment: .leading, spacing: 4) {
+      LabeledContent(title) {
+        TextField("不使用", text: text)
+          .multilineTextAlignment(.trailing).keyboardType(.URL)
+          .textInputAutocapitalization(.never).autocorrectionDisabled()
+      }
+      if !valid { Text("不是有效的 HTTPS 域名，不会使用").font(.caption).foregroundStyle(.red) }
+    }
   }
   @MainActor private func measure() async {
     busy = true

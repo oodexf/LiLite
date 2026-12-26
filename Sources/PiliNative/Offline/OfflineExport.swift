@@ -1,6 +1,6 @@
 import AVFoundation
 
-enum OfflineExportFormat: String { case mp4, mov }
+enum OfflineExportFormat: String, Identifiable { case mp4, mov; var id: String { rawValue } }
 
 enum OfflineExport {
   /// Separate DASH files share a timeline. Legacy movie parts follow one another.
