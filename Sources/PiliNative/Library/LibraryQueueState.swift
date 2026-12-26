@@ -317,6 +317,52 @@ extension CloudEntry {
       return false
     }
   }
+  /// Page in missing rows without selecting, reporting progress or changing fullscreen state.
+  func previewNext(_ mode: VideoRepeat) async throws -> (decision: PlayerNext.Queue, item: CloudEntry?) {
+    guard !busy, let row = current else { throw ServiceError("播放列表尚未就绪") }
+    if mode == .pause { return (.exhausted, nil) }
+    if mode == .one { return (.restart, row.item) }
+    let token = epoch, reversed = window.reversed
+    busy = true
+    defer { if token == epoch { busy = false } }
+    var wrapping = false
+    for _ in 0..<32 {
+      try Task.checkCancellation()
+      guard token == epoch, current?.item.id == row.item.id, reversed == window.reversed else {
+        throw CancellationError()
+      }
+      if wrapping && reversed && window.end == nil {
+        guard let n = missingPage(false) else { break }
+        try await load(n, token)
+        continue
+      }
+      let start = reversed ? window.end ?? window.beginning : window.beginning
+      switch window.step(from: wrapping ? nil : row, forward: true, starting: start) {
+      case .found(let slot):
+        return (slot.item.id == row.item.id ? .restart : .item(slot.item.id), slot.item)
+      case .fetch(let n): try await load(n, token)
+      case .finished:
+        guard !wrapping, mode == .cycle else { return (.exhausted, nil) }
+        // Cursor lists restart with a fresh server cursor, not the earliest loaded page.
+        if let cursor {
+          let fresh = CreatorPlaybackCursor(cursor.scope, type: cursor.type,
+            desc: cursor.descending != reversed, sort: cursor.sort, reportable: cursor.reportable)
+          for offset in 0..<32 {
+            let slice = try await fresh.get(CreatorPlaybackCursor.centre + offset, initial: offset == 0)
+            guard token == epoch, current?.item.id == row.item.id, !Task.isCancelled else { throw CancellationError() }
+            let entries = kind.isShared ? slice.entries.map(CloudEntry.sharedItem) : slice.videos.map(CloudEntry.video)
+            if let item = entries.first(where: \.advancesInQueue) {
+              return (item.id == row.item.id ? .restart : .item(item.id), item)
+            }
+            if !slice.later { return (.exhausted, nil) }
+          }
+          throw ServiceError("播放列表连续缺少可播放条目")
+        }
+        wrapping = true
+      }
+    }
+    throw ServiceError("播放列表连续缺少可播放条目")
+  }
   func ended(_ fullscreen: Bool, _ mode: VideoRepeat) async -> NextPlayback {
     guard !busy, let id = current?.item.id else { return .failed }
     let token = epoch

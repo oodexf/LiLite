@@ -52,7 +52,9 @@ struct PlayerPreferenceValues: Codable {
     "live.paidWidth": 25...Double.greatestFiniteMagnitude,
     "layout.pageMotion": 0...16, "gesture.horizontalThreshold": 0...200, "list.refreshDisplacement": 10...100, "layout.interfaceScale": 0.5...2,
     "audio.gainPercent": 100...300, "player.seekStep": 1...180, "player.slideRange": 1...600,
-    "player.holdSpeed": Double(Float.leastNonzeroMagnitude)...Double(Float.greatestFiniteMagnitude),
+    PlayerHold.lockKey: 0...2,
+    PlayerHold.verticalKey: Double(Float.leastNonzeroMagnitude)...Double(Float.greatestFiniteMagnitude),
+    PlayerHold.speedKey: Double(Float.leastNonzeroMagnitude)...Double(Float.greatestFiniteMagnitude),
     "images.cacheBytes": 0...1_048_574_951_424,
     "follow.sort": 0...1, "network.retryCount": 0...8, "network.retryDelay": 0...1000,
     "caption.preference": 0...3, "caption.fullSize": 8...60, "caption.horizontal": 0...120,
@@ -60,6 +62,7 @@ struct PlayerPreferenceValues: Codable {
     "caption.opacity": 0...1, "caption.weight": 1...9, "caption.stroke": 0...5,
   ]
   var flags: [String: Bool], numbers: [String: Double]
+  var buttons: PlayerButtonLayout? = nil
   var quickFolder: String? = nil
   static func current(_ d: UserDefaults) -> Self {
     .init(
@@ -70,12 +73,13 @@ struct PlayerPreferenceValues: Codable {
       numbers: Dictionary(
         uniqueKeysWithValues: limits.keys.compactMap { k in
           (d.object(forKey: k) as? NSNumber).map { (k, $0.doubleValue) }
-        }), quickFolder: d.string(forKey: "detail.quickFolder").flatMap { $0.isEmpty ? nil : $0 })
+        }), buttons: PlayerButtonLayout.current(d), quickFolder: d.string(forKey: "detail.quickFolder").flatMap { $0.isEmpty ? nil : $0 })
   }
   func validate() throws {
+    try buttons?.validate()
     guard
       [
-        "images.quality", "images.previewQuality", "reply.mainSort", "reply.detailSort",
+        PlayerHold.lockKey, "images.quality", "images.previewQuality", "reply.mainSort", "reply.detailSort",
         "images.nightTint", "badge.dynamicMode", "badge.messageMode", "badge.messageMask",
         "player.upscale", "player.bottomProgress", "badge.minutes", "social.upPanelPosition",
         "creator.initialSection",
@@ -91,7 +95,8 @@ struct PlayerPreferenceValues: Codable {
       numbers.allSatisfy({ Self.limits[$0.key]?.contains($0.value) == true })
     else { throw ServiceError("播放偏好超出可用范围") }
   }
-  func apply(_ d: UserDefaults) {
+  func apply(_ d: UserDefaults) throws {
+    if let buttons { try buttons.save(d) }
     d.set(quickFolder, forKey: "detail.quickFolder")
     for k in Self.flags {
       if let v = flags[k] { d.set(v, forKey: k) } else { d.removeObject(forKey: k) }
