@@ -50,10 +50,27 @@ final class CastRelay: @unchecked Sendable {
         }
       })
   }
+  private init(video: [URL], reference: URL, owner: String) {
+    media = CastMediaSource(urls: video, reference: reference, accelerated: true) {
+      guard (try await AccountJar.shared.current(.role(.video))?.id ?? "") == owner else {
+        throw CastProblem.stale
+      }
+    }
+  }
+  static func localVideo(_ urls: [URL], reference: URL, owner: String) async -> (CastRelay, URL)? {
+    guard VODAcceleration.enabled, !VODAcceleration.airPlay, VODAcceleration.nodes(urls).count > 1 else { return nil }
+    let relay = CastRelay(video: urls, reference: reference, owner: owner)
+    do {
+      let result = try await relay.open(lan: "127.0.0.1", peer: "127.0.0.1")
+      return (relay, result.0)
+    } catch { relay.close(); return nil }
+  }
   func start(for device: CastDevice) async throws -> (URL, String) {
     let endpoint = try CastLAN.address(device.endpoint)
-    let lan = endpoint.local
-    target = endpoint.remote
+    return try await open(lan: endpoint.local, peer: endpoint.remote)
+  }
+  private func open(lan: String, peer: String) async throws -> (URL, String) {
+    target = peer
     let sample = try await media.range(0, 383)
     length = sample.total
     file = try CastVideoFile(sample.data)

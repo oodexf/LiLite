@@ -170,6 +170,7 @@ final class PlayerModel: ObservableObject {
   private var progressivePreview = false
   var isPreview: Bool { legacyPlan?.preview ?? (progressiveURL != nil ? progressivePreview : (dash?.isPreview ?? false)) }
   private var dash: DashFormats?
+  private var localVideo: CastRelay?
   private var mpvFallbacks: [(String, String?)] = []
   private var bridge: DashBridge?
   private var legacyPlan: LegacyDURLPlan?
@@ -587,13 +588,16 @@ final class PlayerModel: ObservableObject {
     }
     try await check()
     if let mpv = engine as? MPVPlayer {
+      let relay = await CastRelay.localVideo([url] + mirrors, reference: reference, owner: owner)
+      do { try await check() } catch { relay?.0.close(); throw error }
       clearItem()
+      localVideo = relay?.0
       progressiveURL = url
       progressiveOwner = owner
-      mpvFallbacks = mirrors.map { ($0.absoluteString, nil) }
+      mpvFallbacks = (relay == nil ? mirrors : [url] + mirrors).map { ($0.absoluteString, nil) }
       error = nil
       qualityError = nil
-      startMPV(mpv, video: url.absoluteString, audio: nil, reference: reference,
+      startMPV(mpv, video: (relay?.1 ?? url).absoluteString, audio: nil, reference: reference,
         autoplay: wantsStart, volume: progressiveVolume)
       return
     }
@@ -606,7 +610,7 @@ final class PlayerModel: ObservableObject {
       || ["no", "auto-copy", "videotoolbox-copy"].contains(first)
     // Native playback can consume the authorized MP4 directly. Build fragment tables only for
     // an explicit clock/decoder/effect or when recovering from a direct playback failure.
-    if !requiresIndex && PresentationMode.current == .system && routes == nil {
+    if !requiresIndex && routes == nil && (PresentationMode.current == .system || VODAcceleration.enabled) {
       attachProgressive(url, reference: reference, owner: owner)
       return
     }
@@ -644,7 +648,7 @@ final class PlayerModel: ObservableObject {
   }
   private func attachProgressive(_ url: URL, reference: URL, owner: String) {
     clearItem()
-    let l = MediaLoader(url: url, reference: reference) {
+    let l = MediaLoader(url: url, reference: reference, videoRoutes: [url] + mirrors) {
       guard (try await AccountJar.shared.current(.role(.video))?.id ?? "") == owner else {
         throw ServiceError("视频账号已切换")
       }
@@ -947,7 +951,11 @@ final class PlayerModel: ObservableObject {
         guard let videoURL = videoURLs.first, audio == nil || !audioURLs.isEmpty else {
           throw ServiceError("没有可播放的音视频地址")
         }
+        let relay = await CastRelay.localVideo(videoURLs, reference: reference, owner: activeVideoOwner)
+        guard (try? await AccountJar.shared.current(.role(.video))?.id ?? "") == activeVideoOwner,
+          gen == generation, stamp == switchStamp, !Task.isCancelled else { relay?.0.close(); return }
         clearItem()
+        localVideo = relay?.0
         if let candidate { adoptFormats(candidate) }
         quality = id
         audioID = audio?.id
@@ -958,7 +966,8 @@ final class PlayerModel: ObservableObject {
         mpvFallbacks += Array(audioURLs.dropFirst().prefix(2)).map { (videoURL.absoluteString, $0.absoluteString) }
         mirrors = []
         error = nil
-        startMPV(mpv, video: videoURL.absoluteString, audio: audioURLs.first?.absoluteString,
+        if relay != nil { mpvFallbacks.insert((videoURL.absoluteString, audioURLs.first?.absoluteString), at: 0) }
+        startMPV(mpv, video: (relay?.1 ?? videoURL).absoluteString, audio: audioURLs.first?.absoluteString,
           reference: reference, autoplay: shouldPlay, volume: dash.volume)
       } catch {
         if gen == generation, stamp == switchStamp, !Task.isCancelled { qualityError = error.localizedDescription }
@@ -1013,6 +1022,8 @@ final class PlayerModel: ObservableObject {
       guard let self, let mpv, self.itemStamp == stamp else { return }
       self.ready = false
       if !self.mpvFallbacks.isEmpty {
+        self.localVideo?.close()
+        self.localVideo = nil
         let next = self.mpvFallbacks.removeFirst()
         self.startMPV(mpv, video: next.0, audio: next.1, reference: reference,
           autoplay: self.wantsStart, volume: volume)
@@ -1319,6 +1330,8 @@ final class PlayerModel: ObservableObject {
     seconds = t
   }
   private func clearItem() {
+    localVideo?.close()
+    localVideo = nil
     PictureSession.shared(engine).cancelSeek(for: engine.playbackItem)
     pendingSeek = nil
     itemStamp = UUID()
