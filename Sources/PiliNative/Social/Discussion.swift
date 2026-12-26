@@ -495,8 +495,8 @@ struct Discussion: View {
       && (simple || subject?.title != "精选评论")
     let heading: String? = {
       if !simple, let subject, !subject.title.isEmpty {
-        return subject.title + (root == nil && subject.count > 0
-          ? " " + subject.count.formatted(.number.notation(.compactName)) : "")
+        // The official heading is the title alone ("热门评论"); the count is on the tab.
+        return subject.title
       }
       // The original names the order on the left ("最热评论") and toggles it on the right.
       return sortable ? (root == nil ? (sort == 3 ? "热门评论" : "最新评论") : "回复") : nil
@@ -1074,7 +1074,10 @@ struct Discussion: View {
   private func replyMeta(_ r: Reply) -> Text {
     var parts: [String] = []
     if let d = r.ctime { parts.append(ReplyTime.text(Date(timeIntervalSince1970: d))) }
-    if !r.location.isEmpty { parts.append(r.location) }
+    // The app API says "IP属地：安徽"; the official row shows only the place.
+    let place = r.location.replacingOccurrences(of: "IP属地：", with: "")
+      .replacingOccurrences(of: "IP属地:", with: "").trimmingCharacters(in: .whitespaces)
+    if !place.isEmpty { parts.append(place) }
     // "UP主觉得很赞" arrives as a card label in the action row, as in the original client.
     if r.likedByOwner, r.cardLabels.isEmpty { parts.append("UP 主觉得很赞") }
     return Text(parts.joined(separator: " "))
@@ -1134,7 +1137,7 @@ struct Discussion: View {
   @ViewBuilder private func replyActions(_ r: Reply) -> some View {
     let active = accounts.state.active
     HStack(spacing: 2) {
-      replyMeta(r).lineLimit(1).layoutPriority(-1)
+      replyMeta(r).lineLimit(1).layoutPriority(-2)
       Button {
         if let active { begin(r, owner: active) } else { askLogin = true }
       } label: {
@@ -1142,8 +1145,9 @@ struct Discussion: View {
           .padding(.horizontal, 8).frame(minHeight: 32).contentShape(Rectangle())
       }.buttonStyle(.plain).disabled(active != nil && inputDisabled).accessibilityLabel("回复")
       if !r.cardLabels.isEmpty {
+        // Kept whole (e.g. "UP主觉得很赞"); the time and place give way first.
         Text(r.cardLabels.joined(separator: "  ")).foregroundStyle(.tint).lineLimit(1)
-          .layoutPriority(-2)
+          .fixedSize()
       }
       if let p = r.parent, dialogue != nil, p != r.threadRoot {
         Button("跳转回复") { open(.thread(root: r.threadRoot, anchor: p)) }.buttonStyle(.plain)
