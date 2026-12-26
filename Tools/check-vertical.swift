@@ -1,0 +1,18 @@
+import Foundation
+
+@main struct CheckVertical {
+  static func main() {
+    let now = Date()
+    precondition(VerticalPolicy.fresh(now, now: now.addingTimeInterval(299)))
+    precondition(!VerticalPolicy.fresh(now, now: now.addingTimeInterval(300)))
+    precondition(!VerticalPolicy.fresh(now, now: now.addingTimeInterval(-1)))
+    precondition(VerticalPolicy.quality([120, 64, 80]) == 80)
+    precondition(VerticalPolicy.quality([32, 64]) == 64)
+    precondition(VerticalPolicy.quality([]) == nil)
+    precondition(VerticalPolicy.upcoming(after: 1, count: 6) == 2..<4)
+    precondition(VerticalPolicy.upcoming(after: 1, count: 3) == 2..<3)
+    precondition(VerticalPolicy.upcoming(after: 1, count: 2).isEmpty)
+    precondition(VideoRepeat.order.after(1, in: [0, 1]) == nil)
+    precondition(VideoRepeat.cycle.after(1, in: [0, 1]) == 0)
+  }
+}

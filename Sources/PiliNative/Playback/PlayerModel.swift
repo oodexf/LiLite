@@ -245,6 +245,11 @@ final class PlayerModel: ObservableObject {
   private var sizeObserver: NSKeyValueObservation?
   private var observer: NSKeyValueObservation?
   private var clock: Any?
+  var verticalMode: VideoRepeat?
+  private var verticalPrefixes: [URL: Data] = [:]
+  func showingVertical(_ bvid: String) -> Bool {
+    reference?.lastPathComponent == bvid && activeCID != nil && engine.playbackItem != nil
+  }
   var queueEnd: ((VideoRepeat, () -> Bool) async -> NextPlayback)?
   private var storyCID: Int64?
   @Published private(set) var storyOptions: [StoryNode.Choice] = []
@@ -290,7 +295,7 @@ final class PlayerModel: ObservableObject {
   private var bulletTask: Task<Void, Never>?
   func load(
     _ bvid: String, cid: Int64, aid: Int64? = nil, start: Double? = nil, rememberPart: Bool = false,
-    playNow: Bool = false, mediaTitle: SystemMediaTitle? = nil, step: ((Bool) -> Void)? = nil
+    playNow: Bool = false, mediaTitle: SystemMediaTitle? = nil, vertical: VerticalPreparation? = nil, step: ((Bool) -> Void)? = nil
   ) async {
     stop()
     wantsStart = false
@@ -315,7 +320,14 @@ final class PlayerModel: ObservableObject {
     sponsorTask = Task { await reloadSponsors() }
     formatTask = Task {
       do {
-        let options = try await BiliAPI.shared.formats(bvid, cid: cid, expectedAccount: owner)
+        guard gen == generation, !Task.isCancelled else { return }
+        let options: DashFormats
+        if let vertical, vertical.owner == owner, vertical.cid == cid, VerticalPolicy.fresh(vertical.started) {
+          options = vertical.formats
+          verticalPrefixes = vertical.prefixes
+        } else {
+          options = try await BiliAPI.shared.formats(bvid, cid: cid, expectedAccount: owner)
+        }
         guard gen == generation, !Task.isCancelled else { return }
         adoptFormats(options)
       } catch {}
@@ -325,11 +337,12 @@ final class PlayerModel: ObservableObject {
     loadBullets(at: resumeAt)
     let explicit = engine.engineKind == .mpv || PlaybackOption.needsDash() || preferences.overridden(audio: false) != nil || preferences.overridden(audio: true) != nil
     let preferPublicHD = owner.isEmpty && ArchiveStreamGrant.prefersGuestHD
-    if explicit || preferPublicHD {
+    if explicit || preferPublicHD || verticalMode != nil {
       await formatTask?.value
       guard gen == generation, !Task.isCancelled else { return }
       let auto = ArchiveStreamGrant.automaticHD(availableQualities, guest: owner.isEmpty, enabled: preferPublicHD, explicit: explicit)
-      if let q = auto ?? (explicit ? preferences.preferredQuality(availableQualities) : nil) {
+      let portrait = verticalMode == nil ? nil : VerticalPolicy.quality(availableQualities)
+      if let q = portrait ?? auto ?? (explicit ? preferences.preferredQuality(availableQualities) : nil) {
         await changeQuality(q)
         guard gen == generation, !Task.isCancelled else { return }
         if engine.playbackItem != nil { return }
@@ -952,7 +965,8 @@ final class PlayerModel: ObservableObject {
       }
       return
     }
-    let newBridge = DashBridge(reference: reference, decoding: decoderRoutes, expectedOwner: activeVideoOwner)
+    let newBridge = DashBridge(reference: reference, decoding: decoderRoutes, expectedOwner: activeVideoOwner, prefixes: verticalPrefixes)
+    verticalPrefixes = [:]
     do {
       let url = try await newBridge.start(
         video: stream,
@@ -1019,7 +1033,7 @@ final class PlayerModel: ObservableObject {
     guard engine.playbackItem === item, itemStamp == stamp else { return }
     if storyCID == activeCID, !storyOptions.isEmpty || storyError != nil { storyEnded = true; return }
     if !slept {
-      let mode = preferences.repeatMode
+      let mode = verticalMode ?? preferences.repeatMode
       var action = NextPlayback.end
       if mode == .one { action = .restart }
       else if mode != .pause, let next = queueEnd { action = await next(mode, { [weak self] in self?.itemStamp == stamp }) }
@@ -1099,7 +1113,7 @@ final class PlayerModel: ObservableObject {
           return
         }
         if !slept {
-          let mode = self.preferences.repeatMode
+          let mode = self.verticalMode ?? self.preferences.repeatMode
           var action = NextPlayback.end
           if mode == .one {
             action = .restart
@@ -1339,6 +1353,7 @@ final class PlayerModel: ObservableObject {
       pageReturn = (memoryID, activeVideoOwner, time.isFinite ? max(0, time) : seconds, playing)
     }
     // These callbacks capture the page's bindings. A returning page installs them again.
+    verticalMode = nil
     queueEnd = nil
     clearStory()
     stop()
@@ -1378,6 +1393,7 @@ final class PlayerModel: ObservableObject {
     sponsorToast = nil
     sponsorVisits = SponsorVisits()
     segment = 0
+    verticalPrefixes = [:]
     activeCID = nil
     activeVideoOwner = nil
     activeAID = nil

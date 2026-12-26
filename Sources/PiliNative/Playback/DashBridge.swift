@@ -96,8 +96,9 @@ final class DashBridge: PictureTimingSource, @unchecked Sendable {
   private var clockEnds: [Double] = []
   private var clockOrigin = 0.0
   private var connections: [ObjectIdentifier: NWConnection] = [:]
-  convenience init(reference: URL, decoding: [NativeVideoRoute]? = nil, expectedOwner: String? = nil, expectedRole: AccountRole = .video) {
-    self.init(reference: reference, local: nil, decoding: decoding, expectedOwner: expectedOwner, expectedRole: expectedRole)
+  private let prefixes: [URL: Data]
+  convenience init(reference: URL, decoding: [NativeVideoRoute]? = nil, expectedOwner: String? = nil, expectedRole: AccountRole = .video, prefixes: [URL: Data] = [:]) {
+    self.init(reference: reference, local: nil, decoding: decoding, expectedOwner: expectedOwner, expectedRole: expectedRole, prefixes: prefixes)
   }
   convenience init(local: OfflineDecoderSource, decoding: [NativeVideoRoute]? = nil) {
     self.init(reference: nil, local: local, decoding: decoding)
@@ -108,7 +109,8 @@ final class DashBridge: PictureTimingSource, @unchecked Sendable {
       throw ServiceError("播放账号已切换")
     }
   }
-  private init(reference: URL?, local: OfflineDecoderSource?, decoding: [NativeVideoRoute]?, expectedOwner: String? = nil, expectedRole: AccountRole = .video) {
+  private init(reference: URL?, local: OfflineDecoderSource?, decoding: [NativeVideoRoute]?, expectedOwner: String? = nil, expectedRole: AccountRole = .video, prefixes: [URL: Data] = [:]) {
+    self.prefixes = prefixes
     self.expectedOwner = expectedOwner
     self.expectedRole = expectedRole
     self.local = local
@@ -241,6 +243,12 @@ final class DashBridge: PictureTimingSource, @unchecked Sendable {
       try Task.checkCancellation()
       try await authorize()
       do {
+        if let prefix = prefixes[url], span.lower >= 0, span.lower < prefix.count {
+          let stop = min(Int64(prefix.count), span.upper + 1)
+          let head = prefix.subdata(in: Int(span.lower)..<Int(stop))
+          if stop > span.upper { return head }
+          return try await head + fetch(stream, ByteSpan(stop, span.upper), audio: audio)
+        }
         func read(as identity: MediaClientIdentity) async throws -> Data {
           var r = URLRequest(url: url)
           // Web addresses keep the request they always made (Referer, the session's own agent).
