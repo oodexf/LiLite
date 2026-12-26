@@ -71,17 +71,11 @@ extension BiliAPI {
         "id": id, "features": "itemOpusStyle", "timezone_offset": "-480",
         "web_location": "333.1330",
       ]
-      for owner in [false, true] {
+      return try await VisibleRead.moment(id: id) { owner in
         let (code, data) = try await visibilityData(
           "/x/polymer/web-dynamic/v1/detail", q, request, owner: owner)
-        if code == 0 {
-          guard let item = data["item"] as? M, item["id_str"] as? String == id else {
-            return "尚未确认这条动态是否可见"
-          }
-          return owner ? "当前账号可见，游客未找到这条动态" : "游客可以查看这条动态"
-        }
+        return (code, (data["item"] as? M)?["id_str"] as? String)
       }
-      return "未找到这条动态"
     case .reply(let oid, let kind, let root, let id):
       let base = ["oid": String(oid), "type": String(kind)]
       let isRoot = root == 0 || root == id

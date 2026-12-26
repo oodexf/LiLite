@@ -1,7 +1,20 @@
 import Foundation
 
 @main struct CheckReplyRules {
-  static func main() throws {
+  static func main() async throws {
+    var calls: [Bool] = []
+    let privateMoment = await VisibleRead.moment(id: "42") { owner in
+      calls.append(owner)
+      return (0, owner ? "42" : nil)
+    }
+    precondition(calls == [false, true] && privateMoment == "当前账号可见，游客未找到这条动态")
+    let unknown = await VisibleRead.moment(id: "42") { _ in (0, "43") }
+    precondition(unknown == "尚未确认这条动态是否可见")
+    let visible = await VisibleRead.moment(id: "42") { owner in
+      precondition(!owner)
+      return (0, "42")
+    }
+    precondition(visible == "游客可以查看这条动态")
     let old = #"{"mentionsOnly":false,"goods":false,"duplicateIntro":false,"pattern":"旧规则","lines":6}"#
     var rules = try JSONDecoder().decode(ReplyFilterRules.self, from: Data(old.utf8))
     func hidden(_ name: String, _ body: String, level: Int? = nil, mentions: Set<String> = [], id: Int64 = 1) -> Bool {
