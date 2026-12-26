@@ -13,11 +13,22 @@ struct VODLineSettings: View {
   @AppStorage(VODLine.customAudioKey) private var customAudioHost = ""
   @State private var run = 0
   @State private var states: [VODLine: Result] = [:]
+  /// Custom hosts are keyed by their normalized name, so a field edit that keeps the host keeps its result.
+  @State private var custom: [String: Result] = [:]
+  @State private var measured: [URL: Result] = [:]
+  @State private var probe: Probe?
   @State private var issue: String?
   @State private var busy = false
+  private struct Probe {
+    let urls: [URL], reference: URL, viewer: String
+  }
   private enum Result {
     case checking, unavailable, failed
     case measured(Double)
+    var settled: Bool {
+      if case .checking = self { return false }
+      return true
+    }
     var text: String {
       switch self {
       case .checking: return "测速中"
@@ -33,6 +44,17 @@ struct VODLineSettings: View {
       guard case .measured(let n) = states[line] else { return nil }
       return (line, n)
     }.max { $0.1 < $1.1 }?.0
+  }
+  private var peak: Double {
+    (Array(states.values) + Array(custom.values)).compactMap {
+      if case .measured(let n) = $0 { n } else { nil }
+    }.max() ?? 0
+  }
+  /// Hosts the player would actually use: the audio field only counts with independent audio lines.
+  private var customTargets: [String] {
+    var seen = Set<String>()
+    return ([customHost] + (independent ? [customAudioHost] : []))
+      .compactMap(VODLine.customHost).filter { seen.insert($0).inserted }
   }
   var body: some View {
     Form {
@@ -82,7 +104,6 @@ struct VODLineSettings: View {
         Text("填一个 HTTPS 域名（例如 upos-sz-mirrorali.bilivideo.com），会排在优先线路前面，连不上时回到原来的线路。注意：带签名的媒体地址会发给这个域名，只填你信任的 CDN。")
       }
       Section("优先线路") {
-        let peak = states.values.compactMap { if case .measured(let n) = $0 { n } else { nil } }.max() ?? 0
         ForEach(VODLine.allCases) { line in
           Button {
             selected = line.rawValue
@@ -97,15 +118,7 @@ struct VODLineSettings: View {
                       .background(.green.opacity(0.14), in: Capsule())
                   }
                 }
-                if testing, let result = states[line] {
-                  HStack(spacing: 8) {
-                    if case .measured(let n) = result, peak > 0 {
-                      Capsule().fill(Color.accentColor.gradient)
-                        .frame(width: max(6, 90 * n / peak), height: 4)
-                    }
-                    Text(result.text).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                  }
-                }
+                if testing, let result = states[line] { speed(result) }
               }
               Spacer()
               if selected == line.rawValue {
@@ -123,6 +136,25 @@ struct VODLineSettings: View {
         guard testing, run >= 0 else { return }
         await measure()
       }
+      // A host typed after the full run is measured on its own once typing pauses.
+      .task(id: "\(testing):\(customTargets.joined(separator: ","))") {
+        guard testing else { return }
+        try? await Task.sleep(for: .milliseconds(800))
+        while busy, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+        guard !Task.isCancelled, let probe else { return }
+        let transport = RangeTransport()
+        defer { transport.close() }
+        do { try await measureCustom(probe, via: transport) } catch {}
+      }
+  }
+  private func speed(_ result: Result) -> some View {
+    HStack(spacing: 8) {
+      if case .measured(let n) = result, peak > 0 {
+        Capsule().fill(Color.accentColor.gradient)
+          .frame(width: max(6, 90 * n / peak), height: 4)
+      }
+      Text(result.text).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+    }
   }
   /// A host field that says at once whether the value can be used.
   private func hostField(_ title: String, text: Binding<String>) -> some View {
@@ -135,23 +167,57 @@ struct VODLineSettings: View {
           .textInputAutocapitalization(.never).autocorrectionDisabled()
       }
       if !valid { Text("不是有效的 HTTPS 域名，不会使用").font(.caption).foregroundStyle(.red) }
+      if testing, let host = VODLine.customHost(value), let result = custom[host] { speed(result) }
+    }
+  }
+  private func authorize(_ viewer: String) async throws {
+    try Task.checkCancellation()
+    guard try await AccountJar.shared.current(.role(.video))?.id ?? "" == viewer else {
+      throw ServiceError("取流账号已切换")
+    }
+  }
+  /// Speed of one sample URL, shared by every row that resolves to it.
+  @MainActor private func sample(_ url: URL, _ probe: Probe, via transport: RangeTransport) async throws -> Result {
+    if let previous = measured[url], previous.settled { return previous }
+    let result: Result
+    do {
+      let measurement = try await VODSpeedProbe.sample(url, reference: probe.reference, via: transport)
+      result = .measured(measurement.bytesPerSecond)
+    } catch {
+      try Task.checkCancellation()
+      result = .failed
+    }
+    try await authorize(probe.viewer)
+    measured[url] = result
+    return result
+  }
+  /// Custom hosts reuse the sample's signed path, exactly as playback would send it.
+  @MainActor private func measureCustom(_ probe: Probe, via transport: RangeTransport) async throws {
+    for host in customTargets where custom[host]?.settled != true {
+      try await authorize(probe.viewer)
+      guard let url = VODLine.customCandidate(host, input: probe.urls) else {
+        custom[host] = .unavailable
+        continue
+      }
+      custom[host] = .checking
+      do { custom[host] = try await sample(url, probe, via: transport) } catch {
+        if custom[host]?.settled == false { custom[host] = nil }
+        throw error
+      }
     }
   }
   @MainActor private func measure() async {
     busy = true
     issue = nil
     states = [:]
+    custom = [:]
+    measured = [:]
+    probe = nil
     defer { if !Task.isCancelled { busy = false } }
     let transport = RangeTransport()
     defer { transport.close() }
     do {
       let viewer = try await AccountJar.shared.current(.role(.video))?.id ?? ""
-      func authorized() async throws {
-        try Task.checkCancellation()
-        guard try await AccountJar.shared.current(.role(.video))?.id ?? "" == viewer else {
-          throw ServiceError("取流账号已切换")
-        }
-      }
       let urls: [URL]
       let ref: URL
       if !sample.isEmpty, let reference {
@@ -164,30 +230,18 @@ struct VODLineSettings: View {
         urls = stream.originals
         ref = URL(string: "https://www.bilibili.com/video/BV1fK4y1t7hj/")!
       }
-      var cache: [URL: Result] = [:]
+      let current = Probe(urls: urls, reference: ref, viewer: viewer)
+      probe = current
       for line in VODLine.allCases {
-        try await authorized()
+        try await authorize(viewer)
         guard let url = line.candidate(urls) else {
           states[line] = .unavailable
           continue
         }
-        if let previous = cache[url] {
-          states[line] = previous
-          continue
-        }
         states[line] = .checking
-        let result: Result
-        do {
-          let measurement = try await VODSpeedProbe.sample(url, reference: ref, via: transport)
-          result = .measured(measurement.bytesPerSecond)
-        } catch {
-          try Task.checkCancellation()
-          result = .failed
-        }
-        try await authorized()
-        cache[url] = result
-        states[line] = result
+        states[line] = try await sample(url, current, via: transport)
       }
+      try await measureCustom(current, via: transport)
     } catch {
       if !Task.isCancelled { issue = error.localizedDescription }
     }
@@ -197,14 +251,30 @@ struct VODLineSettings: View {
 struct PlayerLineButton: View {
   @ObservedObject var model: PlayerModel
   @State private var show = false
-  @State private var initial = ""
-  private var preferences: String {
-    (UserDefaults.standard.string(forKey: VODLine.key) ?? VODLine.backupUrl.rawValue)
-      + ":" + String(UserDefaults.standard.bool(forKey: VODLine.audioKey))
+  @State private var initial: Preferences?
+  /// What a playing bridge fixed when it opened. Turning acceleration off already applies on the
+  /// next read; turning it on or changing the thread count needs a new bridge.
+  private struct Preferences: Equatable {
+    var line: String, independent: Bool, video: String?, audio: String?, workers: Int
+    static var current: Self {
+      let d = UserDefaults.standard
+      let independent = d.bool(forKey: VODLine.audioKey)
+      return Self(
+        line: d.string(forKey: VODLine.key) ?? VODLine.backupUrl.rawValue, independent: independent,
+        video: d.string(forKey: VODLine.customKey).flatMap(VODLine.customHost),
+        audio: independent ? d.string(forKey: VODLine.customAudioKey).flatMap(VODLine.customHost) : nil,
+        workers: VODAcceleration.workers(d.integer(forKey: VODAcceleration.key)))
+    }
+    func needsReload(from old: Self) -> Bool {
+      var routes = self, before = old
+      routes.workers = 0
+      before.workers = 0
+      return routes != before || (workers != old.workers && workers > 0)
+    }
   }
   var body: some View {
     Button {
-      initial = preferences
+      initial = .current
       show = true
     } label: {
       Label("视频线路", systemImage: "point.3.connected.trianglepath.dotted")
@@ -212,7 +282,7 @@ struct PlayerLineButton: View {
       .piliSheet(
         isPresented: $show,
         onDismiss: {
-          if preferences != initial { Task { await model.reloadLine() } }
+          if let initial, Preferences.current.needsReload(from: initial) { Task { await model.reloadLine() } }
         }
       ) {
         PiliNavigationStack {
