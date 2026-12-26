@@ -372,6 +372,7 @@ private struct HomeDeck: View, Equatable {
         case .live: LiveDirectory(area: nil, child: nil, embedded: true)
         case .bangumi: PGCHome(cinema: false)
         case .cinema: PGCHome(cinema: true)
+        case .asmr: ASMRChannelView()
         }
       }
       .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: under).allowsHitTesting(false) }
@@ -719,8 +720,10 @@ private struct VideoShelf: View, Equatable {
   @AppStorage("feed.retainedTip") private var tip = true
   @AppStorage("feed.hotEntrances") private var hotEntrances = false
   @AppStorage(HomeCardStyle.featuredKey) private var featuredFirst = false
+  @AppStorage(NavigationLayout.key) private var layoutData = Data()
   var body: some View {
-    ScrollViewReader { proxy in shelfScroll(proxy) }
+    // The cells are equatable on their video; a new cover ratio has to rebuild them.
+    ScrollViewReader { proxy in shelfScroll(proxy) }.id(NavigationLayout.read(layoutData).coverRatio)
   }
   private func shelfScroll(_ proxy:ScrollViewProxy)->some View {
     let videos = model.videos

@@ -73,6 +73,36 @@ struct NavigationLayoutPanel: View {
       }.settingAnchor("NavigationLayoutPanel/主栏目")
       .settingAnchor("NavigationLayoutPanel/启动时打开")
       Section {
+        Toggle(isOn: $draft.singleColumn) {
+          Label("单列显示", systemImage: "rectangle.grid.1x2").labelStyle(SettingsIconLabelStyle(color: .orange))
+        }.settingAnchor("NavigationLayoutPanel/单列显示")
+        if WindowCanvas.shared.large && !draft.singleColumn {
+          Picker(selection: $draft.homeColumns) {
+            Text("自动").tag(0)
+            ForEach(2...6, id: \.self) { Text("\($0) 列").tag($0) }
+          } label: {
+            Label("列数", systemImage: "square.grid.3x2").labelStyle(SettingsIconLabelStyle(color: .orange))
+          }.settingAnchor("NavigationLayoutPanel/首页列数")
+        }
+        Picker(selection: $draft.coverRatio) {
+          Text("4:3").tag(NavigationLayout.CoverRatio.standard)
+          Text("16:9").tag(NavigationLayout.CoverRatio.wide)
+        } label: {
+          Label("封面比例", systemImage: "aspectratio").labelStyle(SettingsIconLabelStyle(color: .orange))
+        }.settingAnchor("NavigationLayoutPanel/封面比例")
+        Toggle(isOn: Binding(get: { draft.channels.contains(.asmr) }, set: { on in
+          if on { if !draft.channels.contains(.asmr) { draft.channels.append(.asmr) } }
+          else if draft.channels.count > 1 { draft.channels.removeAll { $0 == .asmr } }
+          draft.showASMR = draft.channels.contains(.asmr)
+        })) {
+          Label("助眠频道", systemImage: "moon.zzz").labelStyle(SettingsIconLabelStyle(color: .indigo))
+        }.settingAnchor("NavigationLayoutPanel/助眠频道")
+      } header: {
+        Text("首页布局")
+      } footer: {
+        Text("单列时每行一张大卡片。列数只在 iPad 等大屏上可选。助眠频道收集 ASMR 视频，点一下即可连续收听。")
+      }.settingAnchor("NavigationLayoutPanel/首页布局")
+      Section {
         ForEach(draft.channels) { c in
           Text(c.rawValue).deleteDisabled(draft.channels.count <= 1)
         }
