@@ -6,7 +6,7 @@ import Foundation
 
 /// A receiver only gets the chosen movie. CDN URLs, signed parameters and cookies stay off the LAN.
 actor CastMediaSource {
-  let transport = RangeTransport()
+  let transport = RangeTransport(stopOnRateLimit: true)
   private let urls: [URL], reference: URL
   private var preferred = 0, closed = false
   private let authorize: @Sendable () async throws -> Void
@@ -55,7 +55,8 @@ actor CastMediaSource {
       } catch {
         try Task.checkCancellation()
         try await authorize()
-        if acceleration == nil, let e = error as? RangeHTTPStatus, [401, 403, 412, 429].contains(e.code) { throw e }
+        if let status = transport.rateLimit { throw status }
+        if acceleration == nil, let e = error as? RangeHTTPStatus, [401, 403].contains(e.code) { throw e }
         lastError = error
       }
     }

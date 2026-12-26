@@ -7,7 +7,8 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sen
   private let url: URL, reference: URL, audioOnly: Bool
   private let authorize:(@Sendable() async throws -> Void)?
   private let queue = DispatchQueue(label: "pilinative.media")
-  private let transport = RangeTransport(), buffer = MediaBufferSession()
+  var rateLimit: RangeHTTPStatus? { transport.rateLimit }
+  private let transport = RangeTransport(stopOnRateLimit: true), buffer = MediaBufferSession()
   private let client: MediaClientChoice
   private var active: [ObjectIdentifier: Task<Void, Never>] = [:]
   private var total: Int64?, contentType: String?, stopped = false

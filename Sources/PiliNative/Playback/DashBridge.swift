@@ -78,6 +78,7 @@ final class DashBridge: PictureTimingSource, @unchecked Sendable {
   private let queue = DispatchQueue(label: "pilinative.dash")
   private var waitingForPort = true  // accessed only on the listener queue
   private var listener: NWListener?
+  var rateLimit: RangeHTTPStatus? { transport?.rateLimit }
   private let transport: RangeTransport?, buffer = MediaBufferSession()
   private let expectedOwner: String?, expectedRole: AccountRole
   private let local: OfflineDecoderSource?
@@ -114,7 +115,7 @@ final class DashBridge: PictureTimingSource, @unchecked Sendable {
     self.expectedOwner = expectedOwner
     self.expectedRole = expectedRole
     self.local = local
-    transport = local == nil ? RangeTransport() : nil
+    transport = local == nil ? RangeTransport(stopOnRateLimit: true) : nil
     ref = reference
     modes = decoding
     let pool = decoder
@@ -284,7 +285,10 @@ final class DashBridge: PictureTimingSource, @unchecked Sendable {
         catch let error where MediaClientIdentity.refused(error) { bytes = try await read(as: identity.other) }
         try await authorize()
         return bytes
-      } catch { last = error }
+      } catch {
+        if let rateLimit { throw rateLimit }
+        last = error
+      }
     }
     throw last
   }
