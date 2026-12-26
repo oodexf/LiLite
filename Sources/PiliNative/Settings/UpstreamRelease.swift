@@ -3,6 +3,28 @@ import Foundation
 struct UpstreamRelease: Codable, Identifiable {
   let tag_name: String, created_at: Date, body: String?, draft: Bool?, prerelease: Bool?
   var id: String { tag_name }
+  struct Asset: Codable { let name: String, browser_download_url: String }
+  var assets: [Asset]? = nil
+  var packages: [String] {
+    guard eligible else { return [] }
+    return (assets ?? []).compactMap { asset in
+      let name = asset.name
+      guard name.lowercased().hasSuffix(".ipa"), (5...180).contains(name.utf8.count),
+        name.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || [45,46,95].contains($0) }),
+        asset.browser_download_url == Self.project.absoluteString + "/releases/download/" + tag_name + "/" + name
+      else { return nil }
+      return name
+    }
+  }
+  func installerURL(package: String) -> URL? {
+    guard newer, packages.contains(package) else { return nil }
+    let download = Self.project.absoluteString + "/releases/download/" + tag_name + "/" + package
+    var parts = URLComponents()
+    parts.scheme = "apple-magnifier"
+    parts.host = "install"
+    parts.queryItems = [.init(name: "url", value: download)]
+    return parts.url
+  }
   /// This app's own repository (轻哩 LiLite): source, releases and issue reports.
   static let lilite = URL(string: "https://github.com/oodexf/LiLite")!
   static let project = lilite

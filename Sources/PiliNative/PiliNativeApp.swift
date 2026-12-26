@@ -4,6 +4,7 @@ import SwiftUI
 @main struct PiliNativeApp: App {
   init() {
     MessageAlerts.register()
+    Task { await SigningReminder.reconcile() }
     ForegroundTrace.shared.install()
     _ = MediaNetwork.shared
   }
