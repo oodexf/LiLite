@@ -341,6 +341,7 @@ struct SettingsView: View {
         Section("番剧与空间") {
           SettingToggle(title: "番剧首页显示更新日历", symbol: "calendar", color: .red, isOn: $timeline)
             .settingAnchor("SettingsView/番剧首页显示更新日历")
+          NavigationLink { DeferredPage { RegionUnlockSettings() } } label: { Label("番剧地区解锁", systemImage: "globe.asia.australia.fill").labelStyle(SettingsIconLabelStyle(color: .teal)) }.settingAnchor("SettingsView/番剧地区解锁")
           CreatorSectionPreference()
           SettingToggle(title: "空间显示 UP 主的小店", symbol: "bag.fill", color: .orange, isOn: $shop)
             .settingAnchor("SettingsView/空间显示 UP 主的小店")

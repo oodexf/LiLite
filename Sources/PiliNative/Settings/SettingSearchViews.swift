@@ -72,6 +72,7 @@ struct NativeSettingsResults: View {
     case "MediaProfilePanel": return AnyView(MediaProfilePanel(cellular: item.cellular == true))
     case "MotionSettings": return AnyView(MotionSettings())
     case "NavigationLayoutPanel": return AnyView(NavigationLayoutPanel())
+    case "RegionUnlockSettings": return AnyView(RegionUnlockSettings())
     case "PlayerPreferencePanel": return AnyView(PlayerPreferencePanel())
     case "CaptionStylePanel": return AnyView(CaptionStylePanel())
     case "RecommendationSettings": return AnyView(RecommendationSettings())

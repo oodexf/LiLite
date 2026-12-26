@@ -49,6 +49,7 @@ struct SettingSearchRow: Identifiable {
     "MediaProfilePanel": "网络画质和音轨",
     "MotionSettings": "页面切换",
     "NavigationLayoutPanel": "导航布局",
+    "RegionUnlockSettings": "番剧地区解锁",
     "PlayerPreferencePanel": "详情与播放控制",
     "CaptionStylePanel": "字幕样式",
     "RecommendationSettings": "推荐过滤",

@@ -273,6 +273,8 @@ SettingsView/版本与更新
 SettingsView/画面与音轨
 SettingsView/界面与手势
 SettingsView/番剧首页显示更新日历
+SettingsView/番剧地区解锁
+RegionUnlockSettings/番剧地区解锁
 SettingsView/直播醒目留言
 SettingsView/空间显示 UP 主的小店
 SettingsView/空降助手
