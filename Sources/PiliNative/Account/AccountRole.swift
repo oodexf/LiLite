@@ -48,6 +48,7 @@ struct AccountRoutes: Codable, Equatable, Sendable {
   }
   static func service(_ path: String, host: String) -> AccountUse {
     if let role = services[host + path] { return .role(role) }
+    if host == "api.live.bilibili.com", path == "/room/v1/Room/get_user_recommend" { return .role(.recommend) }
     if host == "api.bilibili.com" {
       switch path {
       case "/x/v2/reply/main", "/x/v2/reply/wbi/main": return .role(.heartbeat)

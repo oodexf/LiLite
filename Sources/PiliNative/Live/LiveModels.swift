@@ -4,11 +4,12 @@ import Foundation
 struct LiveRoom: Decodable, Identifiable {
   let roomid: Int64, title: String
   let uname: String?, cover: String?, user_cover: String?, system_cover: String?
+  let liveStatus: Int?
   let feedback: [LiveFeedbackGroup]?
   var page = 1
   var viewer: String?
   enum CodingKeys: String, CodingKey {
-    case roomid, id, title, uname, cover, user_cover, system_cover, feedback
+    case roomid, id, title, uname, cover, user_cover, system_cover, feedback, live_status
   }
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -23,6 +24,8 @@ struct LiveRoom: Decodable, Identifiable {
     cover = try? c.decode(String.self, forKey: .cover)
     user_cover = try? c.decode(String.self, forKey: .user_cover)
     system_cover = try? c.decode(String.self, forKey: .system_cover)
+    liveStatus = (try? c.decode(Int.self, forKey: .live_status))
+      ?? (try? c.decode(String.self, forKey: .live_status)).flatMap(Int.init)
     feedback = try? c.decode([LiveFeedbackGroup].self, forKey: .feedback)
   }
   var id: Int64 { roomid }
