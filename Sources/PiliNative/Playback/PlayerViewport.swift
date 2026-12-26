@@ -677,7 +677,12 @@ struct Theater: View {
       if visible {
         VStack(spacing: 0) {
           HStack(spacing: 0) {
-            Spacer(minLength: 0)
+            if let chapter = slots.chapter {
+              // The page's back and home sit over the first 80 pt.
+              Color.clear.frame(width: 80, height: 40).allowsHitTesting(false)
+              chapter.layoutPriority(-1)
+            }
+            Spacer(minLength: 8)
             if let trailing = slots.headerTrailing { trailing }
           }
           .frame(height: 40).padding(.top, 4).padding(.trailing, 4)
@@ -784,6 +789,7 @@ struct Theater: View {
         .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
         .layoutPriority(-1)
       }
+      if let chapter = slots.chapter { chapter.layoutPriority(-2) }
       Spacer(minLength: 8)
       PlayerHeaderStatus(fullscreen: fullscreen)
       if let wide = slots.headerWide { wide }

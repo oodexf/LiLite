@@ -291,6 +291,7 @@ SettingsView/默认倍速
 SpeedSettings/可选倍速
 SpeedSettings/添加倍速
 SpeedSettings/长按时使用当前倍速的两倍
+SpeedSettings/长按倍速锁定
 SponsorSettings/使用空降助手
 SponsorSettings/关于空降助手
 SponsorSettings/向服务器统计跳过次数

@@ -623,12 +623,19 @@ struct PlayerDial: View {
 /// and level feedback, reading "快进 3×" (its speeds are written as in its speed menu: 1.75×, 2×).
 struct PlayerRateHUD: View {
   let rate: Float
+  var locked = false
+  var lockHint: String? = nil
   var body: some View {
     PlayerHUDCapsule {
       HStack(spacing: 6) {
-        Image(systemName: "forward.fill").font(.system(size: 13, weight: .semibold))
+        Image(systemName: locked ? "lock.fill" : "forward.fill").font(.system(size: 13, weight: .semibold))
         Text("快进 " + Double(rate).formatted(.number.precision(.fractionLength(0...2))) + "×")
           .font(.system(size: 15, weight: .medium).monospacedDigit())
+        if locked {
+          Text("· 点按解锁").font(.system(size: 13)).opacity(0.75)
+        } else if let lockHint {
+          Text("· " + lockHint).font(.system(size: 13)).opacity(0.75)
+        }
       }
     }
   }

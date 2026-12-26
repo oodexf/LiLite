@@ -74,6 +74,7 @@ struct DetailView: View {
   @AppStorage("play.subtitleSize") private var subtitleSize = 16.0
   @State private var danmakuList = false
   @State private var playbackOptions = false
+  @State private var chapters = false
   @State private var theater = false
   @State private var theaterByRotation = false
   @State private var theaterCovering = false
@@ -333,7 +334,8 @@ struct DetailView: View {
       bottomEpisode: archivePlaylist(video).map { list in
         AnyView(PlayerEpisodeButton(list: list) { theater = true })
       },
-      bottomWide: AnyView(PlayerQualityMenu(model: model)))
+      bottomWide: AnyView(PlayerQualityMenu(model: model)),
+      chapter: AnyView(PlayerChapterChip(model: model) { chapters = true }))
   }
   private func continueBadge(_ video:Video)->AnyView?{
     guard continuePart,cid==offeredOn,let mark=offeredPart,let part=video.pages?.first(where:{$0.cid==mark.cid}) else{return nil}
@@ -411,6 +413,14 @@ struct DetailView: View {
       // Hung behind the head of the intro: a row of their own took a gap of the stack's spacing.
       .background { Color.clear
         .piliSheet(isPresented: $playbackOptions) { ArchivePlaybackOptions(model: model, actions: moreActions) }
+        .piliSheet(isPresented: $chapters) {
+          if let source = model.timeline.source, let bvid = source.bvid {
+            PiliNavigationStack {
+              ArchiveChapterPanel(model: model, bvid: bvid, cid: source.cid, initial: model.timeline.chapters)
+                .toolbar { Button("完成") { chapters = false } }
+            }
+          }
+        }
         .piliSheet(isPresented: $askAI) {
           if let currentCID = cid {
             PiliNavigationStack {

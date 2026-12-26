@@ -166,6 +166,7 @@ NavigationLayoutPanel/封面比例	封面 比例 4:3 16:9 首页
 NavigationLayoutPanel/助眠频道	助眠 ASMR 睡眠 耳语 白噪音 频道
 SettingsView/番剧地区解锁	港澳台 港澳 台湾 地区限制 解锁 解析服务器 番剧
 RegionUnlockSettings/番剧地区解锁	港澳台 港澳 台湾 地区限制 解锁 解析服务器 番剧
+SpeedSettings/长按倍速锁定	长按 倍速 锁定 上滑 快进
 VODLineSettings/多线程加速	多线程 加速 分块 并发 下载慢 卡顿 节点	vod.acceleration	0
 VODLineSettings/自定义线路	自定义 CDN 线路 域名 镜像	vod.customHost	
 SettingsView/离线缓存优先最高码率	离线缓存 下载 最高码率 画质 AV1 HEVC 编码	offline.highestBitrate	false
