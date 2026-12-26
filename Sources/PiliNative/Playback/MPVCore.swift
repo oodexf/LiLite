@@ -9,6 +9,7 @@ struct MPVSnapshot {
   var speed = 1.0
   var paused = true
   var buffering = false
+  var displaySyncActive = false
   var cacheEnd = 0.0
   var width: Int64 = 0
   var height: Int64 = 0
@@ -70,7 +71,7 @@ final class MPVCore: @unchecked Sendable {
     for property in ["time-pos", "duration", "speed", "demuxer-cache-time"] {
       mpv_observe_property(handle, 0, property, MPV_FORMAT_DOUBLE)
     }
-    for property in ["pause", "paused-for-cache", "eof-reached"] {
+    for property in ["pause", "paused-for-cache", "eof-reached", "display-sync-active"] {
       mpv_observe_property(handle, 0, property, MPV_FORMAT_FLAG)
     }
     mpv_observe_property(handle, 0, "video-out-params", MPV_FORMAT_NODE)
@@ -204,6 +205,7 @@ final class MPVCore: @unchecked Sendable {
     snapshot.cacheEnd = number("demuxer-cache-time", fallback: snapshot.cacheEnd)
     snapshot.paused = flag("pause", fallback: snapshot.paused)
     snapshot.buffering = flag("paused-for-cache", fallback: snapshot.buffering)
+    snapshot.displaySyncActive = flag("display-sync-active", fallback: false)
     var params = mpv_node()
     if mpv_get_property(handle, "video-out-params", MPV_FORMAT_NODE, &params) >= 0 {
       updateVideoSize(params)
@@ -280,6 +282,7 @@ final class MPVCore: @unchecked Sendable {
         } else if value.format == MPV_FORMAT_FLAG {
           let flag = data.assumingMemoryBound(to: Int32.self).pointee != 0
           switch name {
+          case "display-sync-active": snapshot.displaySyncActive = flag
           case "pause": snapshot.paused = flag
           case "paused-for-cache": snapshot.buffering = flag
           case "eof-reached": snapshot.ended = flag
