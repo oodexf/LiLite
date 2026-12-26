@@ -16,6 +16,7 @@ extension BiliAPI {
     guard packet.code == 0, var data = packet.result, let sid = data.season_id, sid > 0,
       byEpisode || sid == id
     else { throw ServiceError(packet.message ?? "作品暂不可用") }
+    data.permitsRegionLookup = true
     if viewer != history {
       data.usesHistoryOwner = true
       // Read history alone. Never replace the viewer's rights / episode list with another identity's copy.

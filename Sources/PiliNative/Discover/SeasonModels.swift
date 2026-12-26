@@ -31,6 +31,8 @@ struct SeasonInfo: Decodable {
   var type: Int?
   var staff: String?, alias: String?, jp_title: String?, styles: [String]?,
     up_info: CourseCatalog.Teacher?, rights: Rights?, season_title: String?, badge: String?
+  // Set only for an official online PGC catalog, never for a course or download.
+  var permitsRegionLookup: Bool?
   var usesHistoryOwner: Bool?, historyProgress: User.Progress?
   var activeProgress: User.Progress? {
     usesHistoryOwner == true ? historyProgress : user_status?.progress
@@ -64,7 +66,9 @@ struct SeasonInfo: Decodable {
     let id: Int, title: String, episodes: [Episode]
     var queue: [Episode] { episodes.filter(\.canRequestPlayback) }
   }
-  var groups: [CatalogGroup] {
+  var groups: [CatalogGroup] { catalogGroups(resolver: .current()) }
+  func catalogGroups(resolver: RegionResolverSettings) -> [CatalogGroup] {
+    let enabled = permitsRegionLookup == true && resolver.endpoint != nil
     var list = [CatalogGroup]()
     for (i, g) in ([Group(title: "正片", episodes: episodes)] + (section ?? [])).enumerated() {
       var seen = Set<Int64>()
@@ -73,6 +77,13 @@ struct SeasonInfo: Decodable {
         if let reason = viewingRestriction {
           row.barred = true
           row.accessReason = reason
+        }
+        if permitsRegionLookup == true, user_status?.area_limit == 1 || e.areaLimited {
+          row.forbidDownload = true
+          if enabled, !row.preview, !e.otherDenial, rights?.can_watch != 0 || user_status?.area_limit == 1 {
+            row.barred = false
+            row.areaLimited = true
+          }
         }
         if rights?.allow_download == 0 { row.forbidDownload = true }
         return row
@@ -114,6 +125,7 @@ struct SeasonInfo: Decodable {
     let bvid: String, title: String, long_title: String?, badge: String?
     var page: Int?, courseFormat: Int?, studySeconds: Double?, studied: Bool?,
       previewMessage: String?, accessReason: String?, catalogIndex: Int?
+    var areaLimited = false, otherDenial = false
     var isLiveCourse: Bool { courseFormat == 2 }
     var canResolveCID: Bool {
       !barred && !isLiveCourse && id > 0 && cid == 0 && ((aid ?? 0) > 0 || !bvid.isEmpty)
@@ -128,7 +140,7 @@ struct SeasonInfo: Decodable {
     }
     var canRequestPlayback: Bool { id > 0 && cid > 0 && !barred && !isLiveCourse }
     var playItem: Self? { canRequestPlayback ? self : nil }
-    var allowCacheEntry: Bool { canRequestPlayback && !preview && !forbidDownload }
+    var allowCacheEntry: Bool { canRequestPlayback && !areaLimited && !preview && !forbidDownload }
   }
 }
 extension SeasonInfo.Episode {
@@ -171,11 +183,11 @@ extension SeasonInfo.Episode {
     studySeconds = n(.watchedHistory).flatMap { $0 > 0 ? Double($0) : nil }
     previewMessage = str(.preview_toast).flatMap { $0.isEmpty ? nil : $0 }
     preview = flag(d, .is_preview) == true || flag(rights, .is_preview) == true
-    barred =
-      flag(d, .playable) == false || flag(rights, .can_watch) == false
-      || n(.area_limit) == 1 || (try? rights?.decode(Int.self, forKey: .area_limit)) == 1
+    areaLimited = n(.area_limit) == 1 || (try? rights?.decode(Int.self, forKey: .area_limit)) == 1
+    otherDenial = flag(d, .playable) == false || flag(rights, .can_watch) == false
       || flag(d, .episode_can_view) == false
-    if n(.area_limit) == 1 || (try? rights?.decode(Int.self, forKey: .area_limit)) == 1 {
+    barred = areaLimited || otherDenial
+    if areaLimited {
       accessReason = "所在地区暂不支持播放"
     } else if barred {
       accessReason = "此集暂不可播放"

@@ -10,7 +10,7 @@ import Security
     let stage = try StagedPreferences.prepare(NativePrefs.current(d))
     let retained = RecommendationRules.current(d).blockedCreators
     let preferKeys = Set(stage.values.keys).union(stage.removals).union([
-      SettingsRestore.carryKey, PackServerProfile.pendingKey, "backup.dav.url", "backup.dav.user",
+      RegionResolverSettings.key, SettingsRestore.carryKey, PackServerProfile.pendingKey, "backup.dav.url", "backup.dav.user",
       "backup.dav.directory",
     ])
     if scope == .all { try await PackAuthorization.verify("重置本机数据与登录账号") }
