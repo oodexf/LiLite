@@ -69,13 +69,16 @@ enum HomeChannel: String, Codable, CaseIterable, Identifiable {
   case rank = "分区"
   case bangumi = "番剧"
   case cinema = "影视"
+  /// 1.0.80: off by default; added from 导航布局 › 首页频道.
+  case asmr = "助眠"
   var id: Self { self }
+  static let defaults = allCases.filter { $0 != .asmr }
 }
 struct NavigationLayout: Codable, Equatable {
   static let key = "navigation.layout"
   /// The original's three columns; search is reached from the home header, never a column.
   static let columns: [MainTab] = [.home, .dynamics, .mine]
-  var tabs = Self.columns, channels = HomeChannel.allCases
+  var tabs = Self.columns, channels = HomeChannel.defaults
   enum CoverRatio: String, Codable, CaseIterable {
     case standard = "4:3", wide = "16:9"
     var aspect: Double { self == .standard ? 4.0 / 3 : 16.0 / 9 }
@@ -130,6 +133,8 @@ struct NavigationLayout: Codable, Equatable {
     directBack = try c.decodeIfPresent(Bool.self, forKey: .directBack) ?? directBack
     hideMode = try c.decodeIfPresent(NavigationHideMode.self, forKey: .hideMode) ?? hideMode
     mineTabs = try c.decodeIfPresent([MineSection].self, forKey: .mineTabs) ?? mineTabs
+    // The channel list is the source of truth; the flag only mirrors it.
+    showASMR = channels.contains(.asmr)
   }
   func validate() throws {
     guard homeColumns == 0 || (2...6).contains(homeColumns) else { throw ServiceError("首页列数需要设为自动或 2 至 6 列") }

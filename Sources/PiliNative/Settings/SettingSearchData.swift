@@ -119,6 +119,11 @@ NavigationLayoutPanel/滚动时收起
 NavigationLayoutPanel/返回键切至首个栏目
 NavigationLayoutPanel/页面动画与回弹
 NavigationLayoutPanel/首页搜索栏
+NavigationLayoutPanel/首页布局
+NavigationLayoutPanel/单列显示
+NavigationLayoutPanel/首页列数
+NavigationLayoutPanel/封面比例
+NavigationLayoutPanel/助眠频道
 NavigationLayoutPanel/首页频道
 NavigationLayoutPanel/默认栏目
 PlaybackOptionsView/Wi-Fi 与有线网络

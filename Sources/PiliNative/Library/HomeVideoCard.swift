@@ -4,7 +4,8 @@ enum HomeCardStyle {
   /// Off by default: like the official client every recommendation is a double-column card.
   static let featuredKey = "feed.featuredFirst"
   /// The official home card's cover is 4:3, cropped from the 16:9 artwork.
-  static let coverAspect: CGFloat = 4 / 3
+  /// 1.0.75: 4:3 or 16:9 (导航布局 › 首页布局 › 封面比例).
+  static var coverAspect: CGFloat { CGFloat(NavigationLayout.current().coverRatio.aspect) }
   static let radius: CGFloat = NativeGlass.thumbRadius
   /// Grid spacing between official cards: tight, so the covers carry the page.
   static let gap: Double = 8
