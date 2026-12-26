@@ -36,6 +36,15 @@ def revision(native, env):
         return subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
     except (OSError, subprocess.CalledProcessError): return None
 
+def expand_settings(value, env):
+    if isinstance(value, dict):
+        return {key: expand_settings(item, env) for key, item in value.items()}
+    if isinstance(value, list):
+        return [expand_settings(item, env) for item in value]
+    if isinstance(value, str):
+        return re.sub(r"\$\(([A-Za-z_][A-Za-z_0-9]*)\)", lambda m: env[m[1]], value)
+    return value
+
 def stamp(native, dest, sdk=None, compiled_sdk=None, source=None):
     if compiled_sdk is not None and (sdk is None or sdk.resolve() != compiled_sdk.resolve()):
         raise ValueError("PILI_IOS_SDK differs from the SDK selected for Swift compilation")
@@ -43,7 +52,7 @@ def stamp(native, dest, sdk=None, compiled_sdk=None, source=None):
     if source is not None:
         # Xcode's generated Info.plist overrides some authored keys (version, development region);
         # Resources/Info.plist stays the single source of truth for every key it declares.
-        with source.open("rb") as f: values.update(plistlib.load(f))
+        with source.open("rb") as f: values.update(expand_settings(plistlib.load(f), os.environ))
     rev=revision(native, os.environ)
     if rev: values["PiliNativeSourceRevision"]=rev
     else: values.pop("PiliNativeSourceRevision",None)

@@ -75,7 +75,8 @@ actor AccountJar {
   }
   private func persist(_ s: State) throws {
     let done = try SleepExitFence.shared.enter(); defer { done() }
-    try MessageAlerts.reconcile(s.accounts.first { $0.id == s.active })
+    do { try MessageAlerts.reconcile(s.accounts.first { $0.id == s.active }) }
+    catch { Task { await DiagnosticJournal.shared.add("消息提醒", "清理后台凭据失败，已停用提醒") } }
     let bytes = try JSONEncoder().encode(s)
     let attr = [kSecValueData as String: bytes] as CFDictionary
     var status = SecItemUpdate(fields as CFDictionary, attr)
