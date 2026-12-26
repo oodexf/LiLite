@@ -21,12 +21,13 @@ enum GuestSpaceDynamics {
     return "https://space.bilibili.com/\(mid)/dynamic"
   }
 
-  // The guest endpoint can return a successful empty first page for an active creator.
+  // The guest endpoint can return a successful empty first page for an active creator, and an
+  // empty page cannot tell "none" from "guests get none": ask to log in either way.
   // Check raw rows before local filters, and leave an empty final page alone.
   static func validate(_ data: [String: Any], offset: String?) throws {
     if (offset ?? "").isEmpty, (data["items"] as? [Any] ?? []).isEmpty,
       data["has_more"] as? Bool != true {
-      throw ServiceError("暂无公开动态，可登录后查看")
+      throw ServiceError("登录后查看动态")
     }
   }
 
