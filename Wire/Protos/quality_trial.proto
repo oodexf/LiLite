@@ -1,0 +1,24 @@
+syntax = "proto3";
+// Projection of Player/PlayViewUnite. Unrelated stream fields stay unknown.
+option swift_prefix = "PiliTrial";
+message Request {
+  Video vod = 1;
+  string bvid = 5;
+}
+message Video {
+  int64 aid = 1;
+  int64 cid = 2;
+  uint64 qn = 3;
+  int32 fnval = 5;
+  int32 force_host = 7;
+  bool fourk = 8;
+  bool is_need_trial = 11;
+}
+message Reply { Info qn_trial_info = 7; }
+message Info {
+  bool trial_able = 1;
+  int32 remaining_times = 2;
+  int32 start = 3;
+  int32 time_length = 4;
+  int32 trial_quality_type = 9;
+}
