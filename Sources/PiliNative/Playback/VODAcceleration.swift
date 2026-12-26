@@ -18,7 +18,10 @@ final class VODAcceleration: @unchecked Sendable {
   }
   static func nodes(_ urls: [URL]) -> [URL] {
     var hosts = Set<String>()
-    return VODLine.originals(urls).filter { hosts.insert($0.host!.lowercased()).inserted }
+    return VODLine.originals(urls).compactMap { url in
+      guard let host = url.host, hosts.insert(host.lowercased()).inserted else { return nil }
+      return url
+    }
   }
   func read(_ lower: Int64, _ upper: Int64, urls: [URL], total: Int64? = nil,
     fetch: @escaping @Sendable (URL, Int64, Int64) async throws -> (Data, Int64)) async throws -> Data? {
@@ -57,6 +60,7 @@ final class VODAcceleration: @unchecked Sendable {
       }
     } catch {
       try Task.checkCancellation()
+      if let status = error as? RangeHTTPStatus, status.isRateLimit { throw status }
       lock.withLock { failed = true }
       return nil
     }

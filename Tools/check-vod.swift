@@ -23,6 +23,17 @@ import Foundation
     precondition(VODAcceleration.workers(-1, cores: 1) == 4 && VODAcceleration.workers(-1, cores: 24) == 16)
     precondition(VODAcceleration.workers(0) == 0 && VODAcceleration.workers(5) == 0)
     let urls = [edge, backup]
+    precondition(VODAcceleration.nodes([edge, edge, URL(fileURLWithPath: "/a"), backup]) == urls)
+    for code in [403, 412, 429, 503] {
+      do {
+        let result = try await VODAcceleration(setting: 4).read(0, 200000, urls: urls) { _, _, _ in
+          throw RangeHTTPStatus(code: code)
+        }
+        precondition(result == nil && (code == 403 || code == 503))
+      } catch let status as RangeHTTPStatus {
+        precondition(status.code == code && (code == 412 || code == 429))
+      }
+    }
     for n in [4, 8, 16] {
       let loader = VODAcceleration(setting: n)
       let result = try await loader.read(17, 1048592, urls: urls) { url, a, b in

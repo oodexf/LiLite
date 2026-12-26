@@ -57,13 +57,19 @@ final class CastRelay: @unchecked Sendable {
       }
     }
   }
-  static func localVideo(_ urls: [URL], reference: URL, owner: String) async -> (CastRelay, URL)? {
+  var rateLimit: RangeHTTPStatus? { media.transport.rateLimit }
+  static func localVideo(_ urls: [URL], reference: URL, owner: String) async throws -> (CastRelay, URL)? {
     guard VODAcceleration.enabled, !VODAcceleration.airPlay, VODAcceleration.nodes(urls).count > 1 else { return nil }
     let relay = CastRelay(video: urls, reference: reference, owner: owner)
     do {
       let result = try await relay.open(lan: "127.0.0.1", peer: "127.0.0.1")
       return (relay, result.0)
-    } catch { relay.close(); return nil }
+    } catch {
+      relay.close()
+      try Task.checkCancellation()
+      if let status = relay.rateLimit { throw status }
+      return nil
+    }
   }
   func start(for device: CastDevice) async throws -> (URL, String) {
     let endpoint = try CastLAN.address(device.endpoint)

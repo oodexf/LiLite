@@ -6,6 +6,7 @@ import Foundation
 
 struct RangeHTTPStatus: LocalizedError {
   let code: Int
+  var isRateLimit: Bool { code == 412 || code == 429 }
   var errorDescription: String? { "媒体服务器返回 HTTP \(code)" }
 }
 
@@ -49,7 +50,12 @@ final class RangeTransport: CertificateSessionDelegate, URLSessionDataDelegate, 
   private var session: URLSession!
   private let lock = NSLock()
   private var tasks: [Int: Transfer] = [:]
-  override init() {
+  // Playback transports are scoped to one item. Other clients can probe unrelated resources.
+  private let stopOnRateLimit: Bool
+  private var limitStatus: RangeHTTPStatus?
+  var rateLimit: RangeHTTPStatus? { lock.withLock { limitStatus } }
+  init(stopOnRateLimit: Bool = false) {
+    self.stopOnRateLimit = stopOnRateLimit
     super.init()
     let c = URLSessionConfiguration.ephemeral
     c.urlCache = nil
@@ -74,6 +80,7 @@ final class RangeTransport: CertificateSessionDelegate, URLSessionDataDelegate, 
   func response(_ r: URLRequest, limit: Int, acceptsShortResource: Bool = false) async throws -> Response {
     guard limit > 0, limit <= 48 * 1024 * 1024, let request = r.value(forHTTPHeaderField: "Range")
     else { throw URLError(.badURL) }
+    if let rateLimit { throw rateLimit }
     let owner = CancelLink()
     return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { cont in
@@ -98,7 +105,9 @@ final class RangeTransport: CertificateSessionDelegate, URLSessionDataDelegate, 
       return
     }
     if let h = response as? HTTPURLResponse, h.statusCode != 206 {
-      transfer(id, remove: true)?.continuation.resume(throwing: RangeHTTPStatus(code: h.statusCode))
+      let status = RangeHTTPStatus(code: h.statusCode)
+      if stopOnRateLimit && status.isRateLimit { lock.withLock { limitStatus = status } }
+      transfer(id, remove: true)?.continuation.resume(throwing: status)
       completionHandler(.cancel)
       return
     }

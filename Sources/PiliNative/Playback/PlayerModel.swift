@@ -588,7 +588,7 @@ final class PlayerModel: ObservableObject {
     }
     try await check()
     if let mpv = engine as? MPVPlayer {
-      let relay = await CastRelay.localVideo([url] + mirrors, reference: reference, owner: owner)
+      let relay = try await CastRelay.localVideo([url] + mirrors, reference: reference, owner: owner)
       do { try await check() } catch { relay?.0.close(); throw error }
       clearItem()
       localVideo = relay?.0
@@ -951,7 +951,7 @@ final class PlayerModel: ObservableObject {
         guard let videoURL = videoURLs.first, audio == nil || !audioURLs.isEmpty else {
           throw ServiceError("没有可播放的音视频地址")
         }
-        let relay = await CastRelay.localVideo(videoURLs, reference: reference, owner: activeVideoOwner)
+        let relay = try await CastRelay.localVideo(videoURLs, reference: reference, owner: activeVideoOwner)
         guard (try? await AccountJar.shared.current(.role(.video))?.id ?? "") == activeVideoOwner,
           gen == generation, stamp == switchStamp, !Task.isCancelled else { relay?.0.close(); return }
         clearItem()
@@ -1021,6 +1021,13 @@ final class PlayerModel: ObservableObject {
     mpv.onFailure = { [weak self, weak mpv] message in
       guard let self, let mpv, self.itemStamp == stamp else { return }
       self.ready = false
+      if let status = self.localVideo?.rateLimit {
+        self.mpvFallbacks = []
+        self.localVideo?.close()
+        self.localVideo = nil
+        self.error = status.localizedDescription
+        return
+      }
       if !self.mpvFallbacks.isEmpty {
         self.localVideo?.close()
         self.localVideo = nil
@@ -1162,6 +1169,10 @@ final class PlayerModel: ObservableObject {
     if recoveringItem == itemStamp { return }
     if ready { wantsStart = playing }
     ready = false
+    if let status = loader?.rateLimit ?? bridge?.rateLimit {
+      error = status.localizedDescription
+      return
+    }
     if let old = legacyBridge {
       let remaining = old.takeRemainingDecoderRoutes()
       if !remaining.isEmpty {
