@@ -6,13 +6,18 @@ struct SubtitlePicker: View {
   var body: some View {
     SubtitleButton(
       session: model.captions, title: model.timeline.source?.bvid ?? "视频",
-      cid: model.timeline.source?.cid, refresh: model.reloadSubtitleCatalog)
+      cid: model.timeline.source?.cid, refresh: model.reloadSubtitleCatalog,
+      generate: { [weak model] progress in
+        guard let model else { return }
+        try await model.generateSubtitles(progress: progress)
+      })
   }
 }
 struct SubtitleButton: View {
   @ObservedObject var session: SubtitleSession
   var title: String, cid: Int64?
   var refresh: (() -> Void)? = nil
+  var generate: SubtitlePanel.Generate? = nil
   @State private var show = false
   var body: some View {
     Button {
@@ -22,7 +27,7 @@ struct SubtitleButton: View {
     }
     .piliSheet(isPresented: $show) {
       PiliNavigationStack {
-        SubtitlePanel(session: session, title: title, cid: cid, refresh: refresh)
+        SubtitlePanel(session: session, title: title, cid: cid, refresh: refresh, generate: generate)
       }
     }
   }
@@ -66,8 +71,13 @@ private struct SubtitleOutput: FileDocument {
   }
 }
 struct SubtitlePanel: View {
+  typealias Generate = @MainActor (@escaping @Sendable (SubtitleGenerationProgress) -> Void) async throws -> Void
   @ObservedObject var session: SubtitleSession
   let title: String, cid: Int64?, refresh: (() -> Void)?
+  /// 本机生成字幕 (#23); online playback only.
+  var generate: Generate? = nil
+  @State private var generation: Task<Void, Never>?
+  @State private var stage: String?
   /// A sheet ends with 完成; a pushed page goes back instead.
   var done = true
   @Environment(\.dismiss) private var dismiss
@@ -96,6 +106,30 @@ struct SubtitlePanel: View {
     let cleaned = file.components(separatedBy: CharacterSet(charactersIn: "/\\:\r\n\0")).joined(
       separator: "_")
     return String(cleaned.prefix(96))
+  }
+  private func start(_ generate: @escaping Generate) {
+    message = nil
+    stage = "准备中"
+    generation = Task { @MainActor in
+      defer { generation = nil; stage = nil }
+      do {
+        try await generate { step in
+          let text: String
+          switch step {
+          case .downloading(let done, let total):
+            text = "下载音轨 " + ByteCountFormatter.string(fromByteCount: done, countStyle: .file)
+              + " / " + ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
+          case .preparingModel: text = "准备语音模型"
+          case .recognizing(let p): text = "识别中 \(Int((p * 100).rounded()))%"
+          case .saving: text = "保存字幕"
+          }
+          Task { @MainActor in if generation != nil { stage = text } }
+        }
+      } catch is CancellationError {
+      } catch {
+        if !Task.isCancelled { message = "生成失败：" + error.localizedDescription }
+      }
+    }
   }
   var body: some View {
     Form {
@@ -129,6 +163,26 @@ struct SubtitlePanel: View {
       } footer: {
         Text("支持 " + SubtitleFileFormat.allCases.map { $0.rawValue.uppercased() }.joined(separator: "、"))
       }
+      if let generate {
+        Section {
+          if generation == nil {
+            Button { start(generate) } label: {
+              SettingsRowLabel(title: "本机生成中文字幕（AI）", symbol: "waveform.badge.mic", color: .purple)
+            }
+          } else {
+            HStack {
+              ProgressView().padding(.trailing, 6)
+              Text(stage ?? "准备中").font(.subheadline.monospacedDigit())
+              Spacer()
+              Button("取消", role: .cancel) { generation?.cancel() }
+            }
+          }
+        } header: {
+          Text("AI 字幕")
+        } footer: {
+          Text("在本机识别这个视频的音轨，不上传任何内容。第一次可能要下载系统语音模型，长视频需要较长时间；生成后会保存，下次播放自动出现在列表里。")
+        }
+      }
       if !session.tracks.isEmpty {
         Section("保存字幕") {
           Picker("语言", selection: $selected) {
@@ -150,6 +204,7 @@ struct SubtitlePanel: View {
         Section { Label(issue, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
       }
     }
+    .onDisappear { generation?.cancel() }
     .navigationTitle("字幕").navigationBarTitleDisplayMode(.inline)
     .presentationDetents([.medium, .large])
     .toolbar { if done { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } } }

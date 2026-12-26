@@ -63,6 +63,54 @@ struct ReplyFilterPanel: View {
       }
       .settingAnchor("ReplyFilterPanel/评论过滤")
       Section {
+        HStack(spacing: 6) {
+          ForEach(0...5, id: \.self) { level in
+            let on = rules.blockedLevels?.contains(level) == true
+            Button {
+              var set = rules.blockedLevels ?? []
+              if on { set.remove(level) } else { set.insert(level) }
+              rules.blockedLevels = set.isEmpty ? nil : set
+            } label: {
+              Text("Lv\(level)").font(.subheadline.weight(.semibold).monospacedDigit())
+                .frame(maxWidth: .infinity, minHeight: 32)
+                .foregroundStyle(on ? Color.white : Color.primary)
+                .background(on ? Color.red : Color(uiColor: .tertiarySystemFill),
+                  in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }.buttonStyle(.plain)
+              .accessibilityLabel("等级 \(level)").accessibilityAddTraits(on ? .isSelected : [])
+          }
+        }
+        .settingAnchor("ReplyFilterPanel/按等级屏蔽")
+      } header: {
+        Text("按等级屏蔽")
+      } footer: {
+        Text("选中的等级发的评论会被隐藏，主评论、预览和楼中楼都适用")
+      }
+      Section {
+        TextField("用户名关键词或正则表达式", text: Binding(
+          get: { rules.usernamePattern ?? "" },
+          set: { rules.usernamePattern = $0.isEmpty ? nil : $0 }), axis: .vertical)
+          .settingAnchor("ReplyFilterPanel/用户名屏蔽")
+          .lineLimit(1...4).font(.callout.monospaced())
+          .textInputAutocapitalization(.never).autocorrectionDisabled()
+      } header: {
+        Text("用户名屏蔽")
+      } footer: {
+        Text("用户名匹配时隐藏评论，不区分大小写，例如 ^广告[0-9]+$")
+      }
+      Section {
+        Picker(selection: Binding(get: { rules.fishMode ?? .off }, set: { rules.fishMode = $0 == .off ? nil : $0 })) {
+          Text("关闭").tag(ReplyFilterRules.FishMode.off)
+          Text("只屏蔽这些账号").tag(ReplyFilterRules.FishMode.authors)
+          Text("连同召唤它们的评论").tag(ReplyFilterRules.FishMode.summons)
+          Text("严格（含相近名字）").tag(ReplyFilterRules.FishMode.strict)
+        } label: {
+          SettingsRowLabel(title: "屏蔽大肥鱼", symbol: "fish", color: .cyan)
+        }.settingAnchor("ReplyFilterPanel/屏蔽大肥鱼")
+      } footer: {
+        Text("「大肥鱼」等 AI 回复账号和 @ 它们的评论。按名字匹配，可能误判或漏掉；只在正文里提到名字、没有 @ 的评论不受影响。")
+      }
+      Section {
         TextField("屏蔽关键词或正则表达式", text: $rules.pattern, axis: .vertical)
           .settingAnchor("ReplyFilterPanel/屏蔽关键词或正则表达式")
           .lineLimit(2...6).font(.callout.monospaced())

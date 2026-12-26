@@ -41,6 +41,7 @@ enum DecoderOptions {
 
 struct DecoderSettings: View {
   @AppStorage(DecoderPreference.enabledKey) private var hardware = true
+  @AppStorage(MPVOutputPolicy.interpolationKey) private var interpolation = false
   @AppStorage(DecoderPreference.listKey) private var raw = "auto"
   private var ordered: [String] {
     (DecoderPreference.choices(raw) ?? ["auto"]).filter(DecoderPreference.local.contains)
@@ -96,6 +97,12 @@ struct DecoderSettings: View {
           Text("拖动排序，依次尝试直到成功解码")
         }
         .settingAnchor("DecoderSettings/优先顺序")
+      }
+      Section {
+        SettingToggle(title: "插帧（mpv）", symbol: "film.stack", color: .purple, isOn: $interpolation)
+          .settingAnchor("DecoderSettings/插帧")
+      } footer: {
+        Text("让 24 / 25 / 30 帧的视频在高刷新率屏幕上更顺滑（时间插值，不做运动补偿）。需要 iOS 26 和「显示同步」重采样；HDR、超过 1080P、倍速、画中画、低电量和设备过热时自动停用。")
       }
       Section {
         Button("恢复默认") {
