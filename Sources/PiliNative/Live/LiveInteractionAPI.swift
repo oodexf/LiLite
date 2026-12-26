@@ -35,6 +35,13 @@ extension BiliAPI {
         return row
       }
     }
+    // Guest requests to the app feed returned -400. The public directory has no feedback cards.
+    if owner == nil, area == nil {
+      let rows = try await read("/room/v1/Room/get_user_recommend",
+        ["page": String(page), "page_size": "20"], host: Self.liveHost,
+        expectedAccount: "", as: [LiveRoom].self)
+      return .init(page: .init(items: stamp(rows), next: rows.count >= 20 ? String(page + 1) : nil))
+    }
     if let area {
       struct List: Decodable {
         let list: [LiveRoom]?, count: Int?, new_tags: [LiveDirectoryPage.Tag]?

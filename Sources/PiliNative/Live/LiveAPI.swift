@@ -8,7 +8,7 @@ extension BiliAPI {
     fields["access_key"] = role?.mobileToken
     return try await read("/room/v1/Area/getList", fields, host: "api.live.bilibili.com", expectedAccount: owner ?? "", as: [LiveAreaTag].self)
   }
-  func rooms(area: Int?, child: String?, page: Int) async throws -> Page<LiveRoom> {
+  func rooms(area: Int?, child: String?, page: Int, expectedAccount: String? = nil) async throws -> Page<LiveRoom> {
     struct List: Decodable { let list: [LiveRoom]? }
     var p = ["page": "\(page)", "page_size": "20", "platform": "web"]
     if let area {
@@ -20,7 +20,7 @@ extension BiliAPI {
       area == nil
         ? "/xlive/web-interface/v1/second/getUserRecommend"
         : "/xlive/web-interface/v1/second/getList", try await sign(p),
-      host: "api.live.bilibili.com", as: List.self)
+      host: "api.live.bilibili.com", expectedAccount: expectedAccount, as: List.self)
     return Page(items: r.list ?? [], next: (r.list?.count ?? 0) >= 20 ? "\(page+1)" : nil)
   }
   func liveStream(_ id: Int64, quality: Int, audioOnly: Bool, owner: String) async throws -> LiveSource {
