@@ -32,6 +32,11 @@ struct ViewportSettings: View {
         SettingToggle(title: "播放画面延伸到屏幕边缘", symbol: "rectangle.expand.vertical", color: .blue, isOn: $edges)
           .settingAnchor("ViewportSettings/播放画面延伸到屏幕边缘")
       }
+      Section {
+        AmbientSettingsRow()
+      } footer: {
+        Text("按画面颜色在播放器周围铺一层柔光；播放 HDR 视频时保留高光。低电量模式下自动关闭。")
+      }
     }.navigationTitle("画面与控件").navigationBarTitleDisplayMode(.inline)
   }
 }
