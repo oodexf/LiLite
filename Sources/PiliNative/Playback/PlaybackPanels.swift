@@ -150,6 +150,13 @@ struct PlaybackPanels<Surface: View, Info: View, Replies: View>: View {
   @State private var neighboursReady = false
   @Environment(\.dismiss) private var dismiss
   @AppStorage("images.sidePreview") private var galleryEnabled = false
+  /// 环境光 (#9) around the player while the page is on screen.
+  @AppStorage(AmbientGlow.key) private var ambient = true
+  @StateObject private var glow = AmbientGlow()
+  @StateObject private var allowance = AmbientAllowance()
+  /// The player's box in the current layout, for the light above and below it.
+  @State private var glowBox = AmbientBox()
+  private var glowWanted: Bool { ambient && !allowance.lowPower && onScreen && !inlinePlayerCovered }
   private var comments: Bool { canDiscuss && (selection ?? defaultComments) }
   var body: some View {
     let topInset = frozen?.top ?? (edgeToEdge ? 0 : WindowMetrics.statusBar)
@@ -167,6 +174,7 @@ struct PlaybackPanels<Surface: View, Info: View, Replies: View>: View {
         case .stacked: stackedLayout(p)
         }
       }
+      .onChange(of: AmbientBox(width: p.playerWidth, height: p.playerHeight, side: p.mode == .side), initial: true) { _, box in glowBox = box }
       // The panels run under the home indicator (and the bullet bar) like the original's
       // edge-to-edge page; their lists pad their last rows clear of it instead.
       .environment(\.panelBottomInset, frozen?.bottom ?? layout.safeAreaInsets.bottom)
@@ -205,7 +213,8 @@ struct PlaybackPanels<Surface: View, Info: View, Replies: View>: View {
     }
     .padding(.top, topInset)
     .background(alignment: .top) {
-      FoldStatusFill(fold: fold, active: !playback.playing).frame(height: topInset + 1)
+      FoldStatusFill(fold: fold, active: !playback.playing, light: glow.light, box: glowBox)
+        .frame(height: topInset + 1)
         .ignoresSafeArea(edges: .top)
     }
     .ignoresSafeArea(.container, edges: .top)
@@ -229,7 +238,8 @@ struct PlaybackPanels<Surface: View, Info: View, Replies: View>: View {
     // page stays (and keeps playing) under it.
     .background { NavigationPopBlock(active: !replyPanels.isEmpty || gallery != nil).frame(width: 0, height: 0) }
     .onAppear { onScreen = true }
-    .onDisappear { onScreen = false }
+    .onDisappear { onScreen = false; glow.stop() }
+    .task(id: glowWanted) { glow.follow(model, wanted: glowWanted) }
     .onChange(of: key) { _, _ in
       fold.offset = 0
       pageMotion.pager?.resetPanelOffsets()
@@ -327,6 +337,10 @@ struct PlaybackPanels<Surface: View, Info: View, Replies: View>: View {
             .frame(width: p.playerWidth).frame(maxHeight: .infinity, alignment: .top)
         }
       }.frame(width: p.playerWidth).frame(maxHeight: .infinity, alignment: .top)
+      .background(alignment: .top) {
+        AmbientReflection(light: glow.light, pictureHeight: p.playerHeight)
+          .padding(.top, p.playerHeight)
+      }
       if p.foldGap > 0 { Color.clear.frame(width: p.foldGap) } else { Divider() }
       VStack(spacing: 0) {
         if p.wide, let creator {
@@ -363,7 +377,16 @@ struct PlaybackPanels<Surface: View, Info: View, Replies: View>: View {
     return ZStack(alignment: .top) {
       pager(tabs: p.tabs, selected: p.selected, list: p.list, sharedFold: fold)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color(uiColor: .systemBackground))
+        .background(alignment: .top) {
+          // Continues the light from the tab bar's top edge; it stays put while a paused
+          // player folds away, so it fades out with the fold.
+          ZStack(alignment: .top) {
+            Color(uiColor: .systemBackground)
+            AmbientReflection(light: glow.light, pictureHeight: p.playerHeight)
+              .padding(.top, p.playerHeight)
+              .opacity(1 - fold.progress(!playback.playing))
+          }
+        }
         .environment(\.panelTopInset, header)
         // Only changes inside the fold range are published, so a fully folded player stops
         // invalidating on every scroll frame.
@@ -381,7 +404,13 @@ struct PlaybackPanels<Surface: View, Info: View, Replies: View>: View {
             }
           if p.showTabs {
             tabBar(tabs: p.tabs, selected: p.selected)
-              .background(Color(uiColor: .systemBackground))
+              .background(alignment: .top) {
+                ZStack(alignment: .top) {
+                  Color(uiColor: .systemBackground)
+                  AmbientReflection(light: glow.light, pictureHeight: p.playerHeight)
+                }
+                .frame(height: 46, alignment: .top).clipped()
+              }
           }
         }
       }
@@ -653,9 +682,21 @@ struct FoldBar: View {
 struct FoldStatusFill: View {
   let fold: PanelFold
   let active: Bool
+  /// 环境光: the top edge of the picture mirrored into the strip (above the player's column only
+  /// when it sits beside the panels). With the picture extended to the screen edge the strip is
+  /// empty and so is this.
+  var light: AmbientGlow.Light? = nil
+  var box = AmbientBox()
   var body: some View {
     ZStack {
       Color.black
+      if light != nil {
+        AmbientLightLayer(light: light)
+          .frame(width: box.width, height: box.height)
+          .scaleEffect(x: 1, y: -1)
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: box.side ? .bottomLeading : .bottom)
+          .clipped()
+      }
       Color(uiColor: .systemBackground).opacity(fold.progress(active))
     }
     .animation(.smooth(duration: 0.32), value: active)

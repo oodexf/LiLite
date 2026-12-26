@@ -3,7 +3,7 @@ import SwiftUI
 struct PlayerPreferenceValues: Codable {
   static let flags = [
     "play.guestPublicHD", "network.negotiateHTTP2", "network.allowInvalidCertificates", "decoder.hardware", "play.temporaryPreferences", "player.longControls", "player.shrink",
-    "player.edgeToEdge", "play.systemMedia", "layout.horizontal", "layout.member",
+    "player.edgeToEdge", "player.ambient", "play.systemMedia", "layout.horizontal", "layout.member",
     "layout.verticalMedia", "social.waterfall",
     "vod.independentAudio", "vod.speedTest", "appearance.decorate", "emote.preview",
     "reply.wordSearch", "web.external", "reply.openFirst", "discovery.pgcTimeline",

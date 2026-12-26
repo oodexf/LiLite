@@ -317,6 +317,7 @@ ViewportSettings/双指允许缩小画面
 ViewportSettings/底部进度条
 ViewportSettings/延长播放控件显示时间
 ViewportSettings/播放画面延伸到屏幕边缘
+ViewportSettings/环境光
 ViewportSettings/番剧与国创超分辨率
 """
 }
