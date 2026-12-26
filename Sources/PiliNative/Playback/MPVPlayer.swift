@@ -208,6 +208,7 @@ import UIKit
     try? AVAudioSession.sharedInstance().setActive(true)
   }
   private func didPlay() {
+    VideoInterruptionRecovery.shared.register(self)
     ListenQueue.shared.yieldPlaybackToVideo()
     if let item = currentItem { PlaybackSleepTimer.shared.beganVideo(self, item: item) }
   }

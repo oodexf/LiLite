@@ -52,6 +52,46 @@ struct ListenTrack: Codable, Identifiable, Equatable {
 @MainActor final class ListenQueue: ObservableObject {
   static let shared = ListenQueue()
   @Published private(set) var tracks: [ListenTrack] = []
+  @Published private(set) var recent: [ListenTrack] = []
+  private let prefetch = ListenPrefetch()
+  private var startup: ListenPrefix?
+  private var recorded = false
+  private var allowedAtStart = false
+
+  func removeRecent(_ offsets: IndexSet) {
+    recent.remove(atOffsets: offsets.intersection(IndexSet(recent.indices)))
+    saveRecent()
+  }
+  private func saveRecent() {
+    guard !scope.isEmpty, let finished = try? SleepExitFence.shared.enter() else { return }
+    let rows = recent, key = scope + ".recent", previous = queueWrite
+    queueWrite = Task.detached(priority: .utility) {
+      defer { finished() }
+      if let previous { await previous.value }
+      if let data = try? JSONEncoder().encode(rows) { UserDefaults.standard.set(data, forKey: key) }
+    }
+  }
+  private func beganListening() async {
+    guard !recorded, let t = current, offlineAudio == nil, !loading, player.rate > 0 else { return }
+    recorded = true
+    let gen = epoch
+    guard let state = try? await AccountJar.shared.presentedState(), state.active == owner,
+      gen == epoch else { return }
+    if allowedAtStart && ListenPolicy.mayRecord(signedIn: owner != nil,
+      heartbeat: state.owner(.role(.heartbeat)) != nil, offline: offlineAudio != nil, preview: media?.preview == true) {
+      recent = ListenPolicy.record(t, in: recent)
+      saveRecent()
+    }
+    warmNeighbors()
+  }
+  private func warmNeighbors() {
+    guard let t = current, offlineAudio == nil, player.rate > 0 else { return }
+    let remote = serviceQueue && (catalog.usesListener || catalog.origin?.source == 1)
+      && catalog.tracks.contains { $0.bvid == t.bvid }
+    let rows = remote ? catalog.tracks : tracks
+    guard let i = rows.firstIndex(where: { remote ? $0.bvid == t.bvid : $0.id == anchorID }) else { return }
+    prefetch.warm(ListenPolicy.neighbors(i, count: rows.count).map { rows[$0] }, owner: owner)
+  }
   @Published private(set) var current: ListenTrack?
   let progress = PlaybackProgress()
   private(set) var clock: Double {
@@ -124,7 +164,8 @@ struct ListenTrack: Codable, Identifiable, Equatable {
     handed = nil
     scope = key
     owner = account
-    mark = nil; tracks = []
+    mark = nil; tracks = []; recent = []
+    prefetch.clear()
     let previousWrite = queueWrite
     restoreTask = Task {
       let saved = await Task.detached(priority: .userInitiated) {
@@ -136,10 +177,13 @@ struct ListenTrack: Codable, Identifiable, Equatable {
         let tracks = defaults.data(forKey: key).flatMap {
           try? JSONDecoder().decode([ListenTrack].self, from: $0)
         } ?? []
-        return (mark, tracks)
+        let recent = defaults.data(forKey: key + ".recent").flatMap {
+          try? JSONDecoder().decode([ListenTrack].self, from: $0)
+        } ?? []
+        return (mark, tracks, Array(recent.prefix(100)))
       }.value
       guard !Task.isCancelled, scope == key else { return }
-      mark = saved.0; tracks = saved.1
+      mark = saved.0; tracks = saved.1; recent = saved.2
       restoreTask = nil
       let actions = restoreActions
       restoreActions.removeAll()
@@ -153,6 +197,7 @@ struct ListenTrack: Codable, Identifiable, Equatable {
     return true
   }
   func videoAccountChanged(to id: String?) {
+    prefetch.clear()
     guard current != nil else { return }
     // A loading track has not yet chosen between Listener and the video-account fallback.
     if media == nil || (media?.role == .video && (media?.grantOwner ?? "") != (id ?? "")) { stop() }
@@ -317,11 +362,11 @@ struct ListenTrack: Codable, Identifiable, Equatable {
   func resume() {
     if afterRestore({ self.resume() }) { return }
     interruptionGate.invalidate()
-    VideoInterruptionRecovery.shared.clear()
     guard let t = current else {
       if let t = tracks.first { playRow(t, local: true) }
       return
     }
+    VideoInterruptionRecovery.shared.pauseForListening()
     do { try AVAudioSession.sharedInstance().setActive(true) }
     catch { pause(); issue = error.localizedDescription; return }
     wantsSound = true
@@ -409,7 +454,7 @@ struct ListenTrack: Codable, Identifiable, Equatable {
     local: Bool = false
   ) {
     if afterRestore({ self.start(track, at: offset, within: anchor, local: local) }) { return }
-    VideoInterruptionRecovery.shared.clear()
+    VideoInterruptionRecovery.shared.pauseForListening()
     if anchor == nil { add(track) }
     resetPlayer()
     if local {
@@ -461,6 +506,8 @@ struct ListenTrack: Codable, Identifiable, Equatable {
       do {
         let state = try await AccountJar.shared.presentedState()
         guard state.active == owner else { throw ServiceError("账号已切换") }
+        guard epoch == token, !Task.isCancelled else { return }
+        allowedAtStart = owner == nil || state.owner(.role(.heartbeat)) != nil
         let videoOwner = state.owner(.role(.video))
         let cached = track.songID == nil ? try? await Downloads.shared.localAudio(
           bvid: track.bvid, cid: track.cid, owner: videoOwner ?? "") : nil
@@ -470,7 +517,17 @@ struct ListenTrack: Codable, Identifiable, Equatable {
           source = ListenMedia(urls: [cached.url], reference: cached.url, kind: "离线音频",
             quality: cached.quality, codec: nil, bitrate: nil, role: .video, grantOwner: videoOwner)
         } else {
-          source = try await BiliAPI.shared.listeningMedia(track, owner: owner, videoOwner: videoOwner)
+          if let hit = prefetch.take(track, owner: owner, videoOwner: videoOwner) {
+            source = hit.0
+            startup = hit.1
+          } else {
+            source = try await BiliAPI.shared.listeningMedia(track, owner: owner, videoOwner: videoOwner)
+            try Task.checkCancellation()
+            let prefix = try? await ListenPrefix.fetch(source, speculative: false)
+            guard epoch == token, !Task.isCancelled else { return }
+            startup = prefix
+          }
+          try await source.authorize()
         }
         guard epoch == token, !Task.isCancelled else { return }
         let session = AVAudioSession.sharedInstance()
@@ -507,7 +564,7 @@ struct ListenTrack: Codable, Identifiable, Equatable {
             reference: source.reference, expectedOwner: source.grantOwner ?? "",
             expectedRole: source.role)
           do {
-            let url = try await bridge.startAudio(stream, volume: source.volume)
+            let url = try await bridge.startAudio(stream, volume: source.volume, prefix: startup)
             try Task.checkCancellation()
             guard token == epoch else { throw CancellationError() }
             audioBridge = bridge
@@ -517,7 +574,7 @@ struct ListenTrack: Codable, Identifiable, Equatable {
             throw error
           }
         }
-        let saved = cached.flatMap { OfflineWatchBook.read($0.token, viewer: owner)?.start }
+        let saved = cached.flatMap { OfflineWatchBook.read($0.token, viewer: self.owner)?.start }
         try openLine(
           source.urls[...], reference: source.reference, offset: offset == nil ? saved ?? startAt : startAt,
           epoch: token, localAudio: cached?.url ?? bridgeURL)
@@ -579,6 +636,7 @@ struct ListenTrack: Codable, Identifiable, Equatable {
       save()
     }
     if player.currentItem != nil { installCommands() }
+    if recorded { warmNeighbors() }
   }
   private func clearLine() {
     itemObserver?.invalidate()
@@ -609,7 +667,7 @@ struct ListenTrack: Codable, Identifiable, Equatable {
     } else {
       let selected = media
       let l = MediaLoader(
-        url: url, reference: reference, audioOnly: true,
+        url: url, reference: reference, audioOnly: true, prefix: startup,
         authorize: { try await selected?.authorize() })
       loader = l
       item = l.makeItem()
@@ -672,13 +730,28 @@ struct ListenTrack: Codable, Identifiable, Equatable {
       }
     }
   }
+  private func likeAction(_ t: ListenTrack) -> (() -> Void)? {
+    guard let owner, t.songID == nil, t.episodeSource == nil, offlineAudio == nil,
+      let aid = ArchiveNumber.av(t.bvid) else { return nil }
+    let gen = epoch
+    return { [weak self] in
+      Task { @MainActor in
+        guard let self, self.epoch == gen, self.owner == owner else { return }
+        do {
+          let item = EngagementItem(bvid: t.bvid, aid: aid, episode: nil, copyright: nil)
+          let request = try PlaybackSocialRequest.like(item, on: true)
+          try await BiliAPI.shared.submit(request.path, request.fields, expectedAccount: owner)
+        } catch { if self.epoch == gen { self.skipHint = error.localizedDescription } }
+      }
+    }
+  }
   private func installCommands() {
     if let t = current {
       systemMedia.bind(
         player, title: .init(title: t.title, artist: t.artist, cover: httpsURL(t.cover), localCover: offlineAudio?.cover), video: false,
         play: { [weak self] in self?.resume() }, pause: { [weak self] in self?.pause() },
         seek: { [weak self] in self?.seek($0) }, next: { [weak self] in self?.step(1) },
-        previous: { [weak self] in self?.step(-1) })
+        previous: { [weak self] in self?.step(-1) }, like: likeAction(t))
     }
   }
   private func monitorAudio(epoch gen: UUID) {
@@ -686,6 +759,7 @@ struct ListenTrack: Codable, Identifiable, Equatable {
       Task { @MainActor in
         guard let self, self.epoch == gen else { return }
         self.playing = p.rate > 0
+        if self.playing { await self.beganListening() }
         self.metadata()
       }
     }
@@ -717,11 +791,15 @@ struct ListenTrack: Codable, Identifiable, Equatable {
   private func metadata() { systemMedia.publish() }
   func stop() {
     if afterRestore({ self.stop() }) { return }
+    prefetch.clear()
     resetPlayer()
     catalog.reset()
     serviceQueue = false
   }
   private func resetPlayer() {
+    recorded = false
+    allowedAtStart = false
+    startup = nil
     legacyBridge?.close(); legacyBridge = nil
     audioBridge?.close()
     audioBridge = nil
