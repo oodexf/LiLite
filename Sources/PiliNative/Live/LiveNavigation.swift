@@ -8,8 +8,14 @@ enum LiveTapTarget {
 struct LiveMessageActions {
   let line: LiveLine, owner: String?, room: Int64
   let paid: SuperChatMessage?
+  let sender: LiveSender?
   var copyText: String { line.text }
   var reply: LiveReplyTarget? { line.reply(room: room, account: owner ?? "") }
+  func reportRequest(_ reason: LiveReportReason, in currentRoom: Int64) -> (path: String, fields: [String: String], owner: String)? {
+    guard currentRoom == room, line.room == room, let owner, let fields = reportFields(reason) else { return nil }
+    let path = paid == nil ? "/xlive/web-ucenter/v1/dMReport/Report" : "/av/v1/SuperChat/report"
+    return (path, fields, owner)
+  }
   func reportFields(_ reason: LiveReportReason) -> [String: String]? {
     guard let owner, !owner.isEmpty else { return nil }
     if let paid { return paid.reportFields(room: room, label: reason.label) }
@@ -20,6 +26,10 @@ struct LiveSender {
   let room, uid: Int64
   let owner: String?, name: String, medal: String?, isAnchor: Bool
   var mention: String { "@" + name + " " }
+  func shieldTarget(in currentRoom: Int64) -> (uid: Int64, owner: String)? {
+    guard currentRoom == room, room > 0, uid > 0, let owner, !owner.isEmpty, owner != String(uid) else { return nil }
+    return (uid, owner)
+  }
   var privateMessageUID: Int64? {
     guard let owner, !owner.isEmpty, owner != String(uid) else { return nil }
     return uid
@@ -30,14 +40,18 @@ extension LiveLine {
     owner: String?, paid: SuperChatMessage? = nil) -> LiveTapTarget? {
     guard canonical > 0, room == canonical, part != .blank else { return nil }
     if let paid, paid.id != paidID || paid.uid != uid || paid.text != text { return nil }
+    let sender = uid.flatMap { id -> LiveSender? in
+      guard id > 0 else { return nil }
+      return LiveSender(room: canonical, uid: id, owner: owner, name: name.isEmpty ? "UID \(id)" : name,
+        medal: medal ?? paid?.medal, isAnchor: anchor == id)
+    }
     if part == .body {
       guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-      return .message(.init(line: self, owner: owner, room: canonical, paid: paid))
+      return .message(.init(line: self, owner: owner, room: canonical, paid: paid, sender: sender))
     }
-    guard let uid, uid > 0, !name.isEmpty, part != .anchor || anchor == uid,
-      part != .medal || !(medal ?? paid?.medal ?? "").isEmpty else { return nil }
-    return .sender(.init(room: canonical, uid: uid, owner: owner, name: name,
-      medal: medal ?? paid?.medal, isAnchor: anchor == uid))
+    guard let sender, part != .nickname || !name.isEmpty, part != .anchor || sender.isAnchor,
+      part != .medal || !(sender.medal ?? "").isEmpty else { return nil }
+    return .sender(sender)
   }
 }
 
