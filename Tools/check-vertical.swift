@@ -2,6 +2,9 @@ import Foundation
 
 @main struct CheckVertical {
   static func main() {
+    let fresh = VerticalPolicy.unique(["B", "A", "B", "D", "C"], excluding: ["A", "D"], id: \.self)
+    precondition(fresh == ["B", "C"])
+    precondition(VerticalPolicy.unique(["A", "A"], excluding: [], id: \.self) == ["A"])
     let now = Date()
     precondition(VerticalPolicy.fresh(now, now: now.addingTimeInterval(299)))
     precondition(!VerticalPolicy.fresh(now, now: now.addingTimeInterval(300)))

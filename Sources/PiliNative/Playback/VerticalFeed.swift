@@ -44,12 +44,95 @@ struct VerticalPreparation {
       if self.index + 1 == self.videos.count { await self.more() }
       guard valid(), self.active else { return .end }
       guard let next = mode.after(self.index, in: Array(self.videos.indices)) else { return .end }
+      let target = self.videos[next].bvid
       await self.select(next)
-      return self.index == next ? .advanced : .failed
+      return self.videos[self.index].bvid == target ? .advanced : .failed
+    }
+  }
+
+  private var uploads: CreatorPlaybackCursor?
+  @Published private(set) var uploadMID: Int64?
+  @Published private(set) var hasPrevious = false
+  @Published private(set) var hasMore = true
+  private var firstPage = 0, lastPage = 0
+  private var locating = UUID()
+
+  /// Keep the current player and callbacks. Commit the new source only after matching the BV.
+  @discardableResult func useUploads(mid: Int64) async -> Bool {
+    guard active, mid > 0 else { return false }
+    let seed = videos[index], token = UUID(), current = selection
+    locating = token
+    func valid() -> Bool { active && locating == token && selection == current && !Task.isCancelled }
+    do {
+      guard let aid = ArchiveNumber.av(seed.bvid) else { throw ServiceError("无效的视频编号") }
+      let owners = CreatorQueueOwners(try await AccountJar.shared.presentedState())
+      let scope = CreatorArchiveScope(source: .uploads(mid), title: "投稿", order: "pubdate",
+        reverse: false, tid: 0, special: nil, term: "", owners: owners)
+      let cursor = CreatorPlaybackCursor(scope, type: 1, desc: true, sort: scope.sortField, reportable: false)
+      let result = try await cursor.get(CreatorPlaybackCursor.centre, anchor: aid, initial: true)
+      guard valid() else { return false }
+      var rows = VerticalPolicy.unique(result.videos, excluding: [], id: \.bvid)
+      guard let position = rows.firstIndex(where: { $0.bvid == seed.bvid }) else {
+        throw ServiceError("投稿列表中找不到当前视频")
+      }
+      warmup?.cancel()
+      selection = UUID()
+      rows[position] = videos[index]
+      uploads = cursor
+      uploadMID = mid
+      firstPage = result.number
+      lastPage = result.number
+      hasPrevious = result.prior
+      hasMore = result.later
+      videos = rows
+      index = position
+      error = nil
+      schedulePreparation()
+      return true
+    } catch { if valid() { self.error = error.localizedDescription } }
+    return false
+  }
+
+  func previous() async { await extendUploads(before: true) }
+
+  func jump(to bvid: String) async {
+    if let position = videos.firstIndex(where: { $0.bvid == bvid }) { await select(position) }
+  }
+
+  private func extendUploads(before: Bool) async {
+    guard active, let cursor = uploads, before ? hasPrevious : hasMore else { return }
+    let pn = before ? firstPage - 1 : lastPage + 1
+    do {
+      let result = try await cursor.get(pn)
+      guard active, !Task.isCancelled, uploads === cursor,
+        pn == (before ? firstPage - 1 : lastPage + 1) else { return }
+      let fresh = VerticalPolicy.unique(result.videos, excluding: videos, id: \.bvid)
+      if before {
+        firstPage = pn
+        hasPrevious = result.prior
+        videos.insert(contentsOf: fresh, at: 0)
+        index += fresh.count
+      } else {
+        lastPage = pn
+        hasMore = result.later
+        videos += fresh
+      }
+      error = nil
+    } catch { if active && uploads === cursor && !Task.isCancelled { self.error = error.localizedDescription } }
+  }
+
+  private func schedulePreparation() {
+    let token = selection
+    warmup = Task { [weak self] in
+      guard let self, self.active, !Task.isCancelled else { return }
+      if self.videos.count - self.index < 3 { await self.more() }
+      guard !Task.isCancelled, self.active, self.selection == token else { return }
+      await self.prepare(after: self.index)
     }
   }
 
   func more() async {
+    if uploads != nil { await extendUploads(before: false); return }
     guard active, !loading else { return }
     loading = true
     defer { loading = false }
@@ -60,6 +143,7 @@ struct VerticalPreparation {
       for _ in 0..<3 {
         let batch = try await BiliAPI.shared.recommendations(page, mobile: true, screen: MobileFeed.screenEdges())
         guard active, !Task.isCancelled else { return }
+        guard uploads == nil else { return }
         page += 1
         let fresh = batch.items.filter {
           $0.isVertical == true && $0.recommendationOpensVideo != false && ArchiveNumber.av($0.bvid) != nil
@@ -67,7 +151,7 @@ struct VerticalPreparation {
         }
         if !fresh.isEmpty { videos += fresh; error = nil; break }
       }
-    } catch { if active && !Task.isCancelled { self.error = error.localizedDescription } }
+    } catch { if active && uploads == nil && !Task.isCancelled { self.error = error.localizedDescription } }
   }
 
   func select(_ position: Int) async {
@@ -82,6 +166,7 @@ struct VerticalPreparation {
         let video = prepared[card.bvid] == nil ? try await ArchiveDetailPrefetch.shared.detail(card.bvid) : card
         guard let cid = video.cid ?? video.pages?.first?.cid, cid > 0 else { throw ServiceError("没有可播放的分 P") }
         guard active, token == selection, !Task.isCancelled else { return }
+        guard let position = videos.firstIndex(where: { $0.bvid == card.bvid }) else { return }
         videos[position] = video
         index = position
         await player.load(video.bvid, cid: cid, aid: video.aid, start: 0, playNow: true,
@@ -89,12 +174,7 @@ struct VerticalPreparation {
           vertical: prepared[video.bvid])
       }
       guard active, token == selection, !Task.isCancelled else { return }
-      warmup = Task { [weak self] in
-        guard let self else { return }
-        if self.videos.count - position < 3 { await self.more() }
-        guard !Task.isCancelled, self.active, self.selection == token else { return }
-        await self.prepare(after: position)
-      }
+      schedulePreparation()
     } catch { if token == selection && active && !Task.isCancelled { self.error = error.localizedDescription } }
   }
 
@@ -104,17 +184,17 @@ struct VerticalPreparation {
     if prepared.count > 6 { prepared = prepared.filter { key, _ in range.contains { videos[$0].bvid == key } } }
     let path = MediaNetwork.shared.monitor.currentPath
     guard !path.isConstrained, !path.isExpensive else { return }
-    for i in range {
+    for (offset, bv) in videos[range].map(\.bvid).enumerated() {
       do {
         try Task.checkCancellation()
         let owner = try await AccountJar.shared.current(.role(.video))?.id ?? ""
-        let bv = videos[i].bvid
         var entry: VerticalPreparation
         if let hit = prepared[bv], hit.owner == owner { entry = hit }
         else {
           let video = try await ArchiveDetailPrefetch.shared.detail(bv)
           try Task.checkCancellation()
           guard let cid = video.cid ?? video.pages?.first?.cid, cid > 0 else { continue }
+          guard let i = videos.firstIndex(where: { $0.bvid == bv }) else { continue }
           videos[i] = video
           let started = Date()
           let formats = try await BiliAPI.shared.formats(bv, cid: cid, expectedAccount: owner)
@@ -124,7 +204,7 @@ struct VerticalPreparation {
           prepared[bv] = entry
         }
         // mpv reads the original CDN URL itself. Only the DASH bridge can reuse byte ranges.
-        guard i == position + 1, player.engine.engineKind == .avplayer, entry.prefixes.isEmpty,
+        guard offset == 0, player.engine.engineKind == .avplayer, entry.prefixes.isEmpty,
           let ref = URL(string: "https://www.bilibili.com/video/\(bv)/") else { continue }
         let streams = entry.formats.video.filter { PlaybackOption.supportsVideo($0, engine: .avplayer) }
         if let q = VerticalPolicy.quality(streams.map(\.id)),
