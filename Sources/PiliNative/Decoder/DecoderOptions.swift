@@ -12,7 +12,18 @@ enum DecoderOptions {
       })
     else { return false }
     return c.lowercased().hasPrefix("avc1")
-      || AVURLAsset.isPlayableExtendedMIMEType("video/mp4; codecs=\"" + c + "\"")
+      || AVURLAsset.isPlayableExtendedMIMEType("video/mp4; codecs=\"" + playlistQuery(c) + "\"")
+  }
+  /// The MIME query describes standalone movie files, which refuse every `hev1`/`dvhe` string.
+  /// These tracks only reach AVPlayer through the local HLS bridge, and HLS accepts parameter
+  /// sets carried in the samples (Apple HLS authoring spec, CODECS values). Ask about the
+  /// out-of-band entry of the same profile instead, or HEVC never gets the system route.
+  static func playlistQuery(_ codecs: String) -> String {
+    let lower = codecs.lowercased()
+    for (inBand, outOfBand) in [("hev1", "hvc1"), ("dvhe", "dvh1")] where lower.hasPrefix(inBand) {
+      return outOfBand + codecs.dropFirst(inBand.count)
+    }
+    return codecs
   }
   static func routes(_ s: DashStream) -> [NativeVideoRoute] {
     let family = s.codecs.lowercased()
