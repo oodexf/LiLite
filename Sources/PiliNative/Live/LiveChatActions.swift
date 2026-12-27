@@ -74,6 +74,13 @@ struct LiveChatActions: View {
   /// In the room's panel, closing closes the panel (dismiss would leave the room).
   private func dismiss() { if let panelClose { panelClose(()) } else { systemDismiss() } }
   private var owner: String? { selection.owner == accounts.state.active ? selection.owner : nil }
+  /// The message's reply, report and shield targets, checked against the room and the account
+  /// it was tapped with (#89); nil for a line with no text or a SuperChat that does not match.
+  private var message: LiveMessageActions? {
+    guard case .message(let actions) = line.tapTarget(.body, room: selection.room, owner: owner,
+      paid: selection.paid) else { return nil }
+    return actions
+  }
   var body: some View {
     if panelClose != nil { form } else { PiliNavigationStack { form } }
   }
@@ -86,6 +93,13 @@ struct LiveChatActions: View {
         if let to = line.repliedUID, let name = line.repliedName {
           NavigationLink("被回复者 @" + name) { CreatorSpace(mid: to, name: name) }
         }
+        if let message {
+          Button("复制文字") {
+            UIPasteboard.general.setItems(
+              [[UTType.utf8PlainText.identifier: message.copyText]], options: [.localOnly: true])
+            dismiss()
+          }
+        }
         Button("复制留言信息") {
           let value =
             selection.paid.flatMap { try? $0.copyInfo(room: selection.room) }.map {
@@ -95,20 +109,18 @@ struct LiveChatActions: View {
             [[UTType.utf8PlainText.identifier: value]], options: [.localOnly: true])
           dismiss()
         }
-        if let owner, let reply, let target = line.reply(room: selection.room, account: owner) {
+        if owner != nil, let reply, let target = message?.reply {
           Button("回复 @" + line.name) {
             reply(target)
             dismiss()
           }
         }
-        if let owner, line.room == selection.room {
-          if let uid = line.uid, uid > 0, String(uid) != owner {
+        if owner != nil, let message {
+          if message.sender?.shieldTarget(in: selection.room) != nil {
             Button("屏蔽这位用户", role: .destructive) { confirm = true }
           }
-          if selection.paid?.reportable == true
-            || line.reportFields(room: selection.room, reason: .other) != nil
-          {
-            NavigationLink("举报这条留言") { DeferredPage { LiveReportForm(selection: selection, owner: owner) } }
+          if message.reportRequest(.other, in: selection.room) != nil {
+            NavigationLink("举报这条留言") { DeferredPage { LiveReportForm(message: message) } }
           }
         } else if accounts.state.active == nil {
           NavigationLink("登录后参与互动") { DeferredPage { QRLoginView() } }
@@ -117,16 +129,15 @@ struct LiveChatActions: View {
       }.disabled(busy).navigationTitle("留言操作").toolbar { Button("关闭") { dismiss() } }
         .confirmationDialog("屏蔽后将不再显示这位用户的直播弹幕", isPresented: $confirm) {
           Button("屏蔽这位用户", role: .destructive) {
-            guard let owner, let uid = line.uid, line.room == selection.room else { return }
+            guard let sender = message?.sender, let target = sender.shieldTarget(in: selection.room) else { return }
             busy = true
             Task {
               defer { busy = false }
               do {
-                try await BiliAPI.shared.changeLiveShield(
-                  room: selection.room, sender: uid, adding: true, owner: owner)
-                guard owner == accounts.state.active else { return }
+                try await BiliAPI.shared.shieldLiveSender(sender, in: selection.room)
+                guard target.owner == accounts.state.active else { return }
                 shield = (shield ?? LiveShield(keyword_list: nil, shield_user_list: nil)).adding(
-                  uid, name: line.name)
+                  target.uid, name: sender.name)
                 dismiss()
               } catch { issue = error.localizedDescription }
             }
@@ -136,47 +147,35 @@ struct LiveChatActions: View {
   }
 }
 private struct LiveReportForm: View {
-  let selection: LiveActionSelection, owner: String
+  let message: LiveMessageActions
   @EnvironmentObject private var accounts: AccountContext
   @State private var reason: LiveReportReason = .illegal
   @State private var busy = false
   @State private var result: String?
   @State private var done = false
+  /// Still the account the message was tapped with.
+  private var current: Bool { message.owner != nil && message.owner == accounts.state.active }
   var body: some View {
     Form {
-      Text(selection.line.text)
+      Text(message.copyText)
       Picker("举报原因", selection: $reason) {
         ForEach(LiveReportReason.allCases, id: \.rawValue) { Text($0.label).tag($0) }
       }.disabled(busy || done)
       Button("提交举报", role: .destructive) {
-        guard !busy, !done, owner == accounts.state.active, selection.line.room == selection.room
-        else { return }
-        let fields: [String: String]?
-        let path: String
-        if let paid = selection.paid {
-          guard paid.id == selection.line.paidID, paid.uid == selection.line.uid else { return }
-          path = "/av/v1/SuperChat/report"
-          fields = paid.reportFields(room: selection.room, label: reason.label)
-        } else {
-          path = "/xlive/web-ucenter/v1/dMReport/Report"
-          fields = selection.line.reportFields(room: selection.room, reason: reason)
-        }
-        guard let fields else {
-          result = "此留言无法举报"
-          return
-        }
+        guard !busy, !done, current else { return }
         busy = true
         Task {
           defer { busy = false }
           do {
-            try await BiliAPI.shared.submit(path, fields, expectedAccount: owner, service: .live)
+            // The room, the SuperChat match and the account are checked again in the call.
+            try await BiliAPI.shared.reportLiveMessage(message, reason: reason, in: message.room)
             done = true
             result = "举报已提交"
           } catch { result = error.localizedDescription }
         }
-      }.disabled(busy || done || owner != accounts.state.active)
+      }.disabled(busy || done || !current)
       if let result { Text(result) }
-    }.navigationTitle(selection.paid == nil ? "举报弹幕" : "举报醒目留言")
+    }.navigationTitle(message.paid == nil ? "举报弹幕" : "举报醒目留言")
   }
 }
 struct LiveLikeButton: View {
