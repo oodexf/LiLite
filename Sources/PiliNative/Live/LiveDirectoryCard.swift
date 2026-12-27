@@ -1,7 +1,10 @@
 import SwiftUI
 
 struct LiveDirectoryCard: View {
-  let room: LiveRoom, firstFrame: Bool, mobile: Bool, feedback: () -> Void
+  let room: LiveRoom, firstFrame: Bool, mobile: Bool
+  /// The directory's rooms so far, for swiping on from this one in the room.
+  var trail: LiveRoomTrail? = nil, scope = ""
+  let feedback: () -> Void
   @State private var gallery = false
   private var cover: URL? {
     let urls =
@@ -14,7 +17,7 @@ struct LiveDirectoryCard: View {
   }
   var body: some View {
     LazyLink {
-      LivePlayer(id: room.id, title: room.title)
+      LivePlayer(id: room.id, title: room.title, neighbors: trail?.neighbors(entry: room.id, scope: scope))
     } label: {
       VStack(alignment: .leading, spacing: 7) {
         Rectangle().fill(.quaternary).aspectRatio(16 / 9, contentMode: .fit)

@@ -3,6 +3,9 @@ import SwiftUI
 
 struct LiveTouchSurface: View {
   let player:AVPlayer, fullscreen:Bool, inspector:BulletInspector?, expand:()->Void
+  /// While the room can be swiped (portrait, nothing open), a vertical drag moves between rooms
+  /// (`LiveRoomSwipeArea`) instead of changing brightness, volume or entering fullscreen (1.0.56).
+  var swipesRooms = false
   @Environment(\.viewportTouch) private var touch
   @AppStorage("player.slideLevels") private var levels = true
   @AppStorage("theater.swipe") private var screen = true
@@ -16,7 +19,7 @@ struct LiveTouchSurface: View {
       Color.clear.contentShape(Rectangle())
         .onTapGesture(count:1,coordinateSpace:.local){ inspector?.select($0) }
         .simultaneousGesture(DragGesture(minimumDistance:16).onChanged { v in
-          guard touch?.acceptsPan != false else{return}
+          guard touch?.acceptsPan != false, !swipesRooms || fullscreen else{return}
           if axis == nil {
             axis=PlayerSlide.axis(dx:v.translation.width,dy:v.translation.height,x:v.startLocation.x,width:g.size.width,levels:levels,screen:screen)
             if axis == .brightness { tracker = .init(start: WindowMetrics.brightness, brightness: true) }
