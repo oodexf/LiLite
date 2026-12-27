@@ -11,4 +11,8 @@ enum VerticalPolicy {
     let start = min(index + 1, count)
     return start..<min(count, start + 2)
   }
+  static func unique<Row>(_ page: [Row], excluding existing: [Row], id: KeyPath<Row, String>) -> [Row] {
+    var seen = Set(existing.map { $0[keyPath: id] })
+    return page.filter { seen.insert($0[keyPath: id]).inserted }
+  }
 }
