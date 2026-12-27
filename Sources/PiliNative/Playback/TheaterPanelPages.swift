@@ -384,6 +384,10 @@ struct TheaterPanelInfo: View {
               let t = player.currentTime().seconds, d = player.playbackDuration
               if t.isFinite, d.isFinite { TheaterPanelValue(title: "进度", value: clockText(t) + " / " + clockText(d)) }
               TheaterPanelValue(title: "速度", value: player.defaultRate.formatted() + "×")
+              // How far the loaded media reaches past the playhead tells a slow network from a stuck decoder.
+              if t.isFinite, let held = player.playbackBuffers.first(where: { $0.contains(t) || $0.lowerBound > t && $0.lowerBound - t < 1 }) {
+                TheaterPanelValue(title: "已缓冲", value: String(format: "%.1f 秒", max(0, held.upperBound - t)))
+              }
               TheaterPanelValue(title: "音量", value: player.isMuted ? "静音" : String(Int(player.presentationVolume * 100)) + "%")
               if let log = (current as? AVPlayerItem)?.accessLog()?.events.last {
                 if log.observedBitrate.isFinite, log.observedBitrate > 0 {
@@ -393,6 +397,11 @@ struct TheaterPanelInfo: View {
                 if log.numberOfDroppedVideoFrames >= 0 {
                   TheaterPanelValue(title: "丢帧", value: String(log.numberOfDroppedVideoFrames))
                 }
+              }
+              if let error = (current as? AVPlayerItem)?.errorLog()?.events.last {
+                let request = error.uri.flatMap { URL(string: $0)?.lastPathComponent }.map { " · " + $0 } ?? ""
+                TheaterPanelValue(title: "最近错误", value: "\(error.errorDomain) \(error.errorStatusCode)" + request
+                  + (error.errorComment.map { " · " + $0 } ?? ""))
               }
             }
           }

@@ -33,6 +33,47 @@ struct SystemTheater: UIViewControllerRepresentable {
       session.bind(player, mode: mode, smoothing: smoothing)
     }
     func closeTiming() { timing?.close(); timing = nil }
+    /// The picture of the item being replaced by the same media (PlayerModel moving between HLS and
+    /// the bridge's movie), shown over the video until the next item has a frame: AVKit draws
+    /// nothing in between.
+    private var held: UIView?, heldTask: Task<Void, Never>?
+    @objc func itemSucceeding(_ n: Notification) {
+      guard let vc = controller, let player = vc.player, (n.object as AnyObject?) === player,
+        let container = vc.contentOverlayView
+      else { return }
+      let surface = timing.map(\.surface).flatMap { $0.isHidden ? nil : $0 }
+      guard let picture = surface ?? Self.playerLayer(in: vc.view.layer).flatMap({ $0.delegate as? UIView }),
+        let snapshot = picture.snapshotView(afterScreenUpdates: false)
+      else { return }
+      releaseHeld()
+      snapshot.frame = container.convert(picture.bounds, from: picture)
+      snapshot.isUserInteractionEnabled = false
+      if let surface, surface.superview === container {
+        container.insertSubview(snapshot, aboveSubview: surface)
+      } else {
+        container.insertSubview(snapshot, at: 0)
+      }
+      held = snapshot
+      let old = player.currentItem
+      heldTask = Task { @MainActor [weak self, weak player, weak vc] in
+        let start = CACurrentMediaTime()
+        while CACurrentMediaTime() - start < 3 {
+          try? await Task.sleep(for: .milliseconds(50))
+          if Task.isCancelled { return }
+          guard let player, let vc else { break }
+          if let item = player.currentItem, item !== old, item.status == .readyToPlay,
+            Self.playerLayer(in: vc.view.layer)?.isReadyForDisplay ?? vc.isReadyForDisplay
+          { break }
+        }
+        self?.releaseHeld()
+      }
+    }
+    func releaseHeld() {
+      heldTask?.cancel()
+      heldTask = nil
+      held?.removeFromSuperview()
+      held = nil
+    }
     var host: UIHostingController<AnyView>?
     func configureOverlay(_ content: AnyView?, in vc: AVPlayerViewController) {
       guard let content, let container = vc.contentOverlayView else {
@@ -157,6 +198,9 @@ struct SystemTheater: UIViewControllerRepresentable {
     NotificationCenter.default.addObserver(
       context.coordinator, selector: #selector(Coordinator.pictureInPictureRequested(_:)),
       name: .piliStartPictureInPicture, object: nil)
+    NotificationCenter.default.addObserver(
+      context.coordinator, selector: #selector(Coordinator.itemSucceeding(_:)),
+      name: .piliPlaybackItemSucceeding, object: nil)
     vc.updatesNowPlayingInfoCenter = false
     context.coordinator.presentation = onPresentation
     context.coordinator.failure = pipError
@@ -202,6 +246,7 @@ struct SystemTheater: UIViewControllerRepresentable {
   }
   static func dismantleUIViewController(_ vc: AVPlayerViewController, coordinator: Coordinator) {
     coordinator.abandon(); coordinator.closeTiming(); coordinator.configureOverlay(nil, in: vc)
+    coordinator.releaseHeld()
   }
 }
 struct TheaterSheet: View {
@@ -448,6 +493,8 @@ struct TheaterSheet: View {
 extension Notification.Name {
   /// Posted with the `AVPlayer` whose inline player should enter picture in picture.
   static let piliStartPictureInPicture = Notification.Name("PiliNative.startPictureInPicture")
+  /// Posted with the AVPlayer right before it replaces its item with the same media at the same time.
+  static let piliPlaybackItemSucceeding = Notification.Name("PiliNative.playbackItemSucceeding")
 }
 /// The app-started picture in picture shares the player view controller's lifecycle handling.
 extension SystemTheater.Coordinator: @preconcurrency AVPictureInPictureControllerDelegate {

@@ -57,7 +57,7 @@ struct PictureFitMenu: View {
   var body: some View {
     Menu {
       Picker("画面比例", selection: Binding(get: { stored }, set: { value in
-        session.changedItem = player.playbackItem.map(ObjectIdentifier.init)
+        session.changedItem = PlaybackItemSuccession.identity(player.playbackItem)
         stored = value
       })) {
         ForEach(PictureFit.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
