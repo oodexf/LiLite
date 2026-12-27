@@ -8,6 +8,14 @@ enum LegacyMediaComponents { static func ordered(_ parts: [String]) -> Bool { fa
 
 @main struct CheckOfflineAudio {
   static func main() throws {
+    precondition(OfflineStatus(nil) == .missing && OfflineStatus(.failed) == .missing)
+    precondition(OfflineStatus(.saved) == .downloaded)
+    for phase in [OfflineVideo.Phase.queued, .transferring, .paused] {
+      precondition(OfflineStatus(phase) == .downloading)
+    }
+    let first = OfflineChoice(bvid: "A", cid: 1), second = OfflineChoice(bvid: "A", cid: 2)
+    let other = OfflineChoice(bvid: "B", cid: 1)
+    precondition(OfflineChoice.unique([first, second, first, other, second]) == [first, second, other])
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: root) }

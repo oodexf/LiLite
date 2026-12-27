@@ -95,3 +95,24 @@ struct OfflineGroup: Identifiable {
     }
   }
 }
+
+enum OfflineStatus {
+  case missing, downloading, downloaded
+
+  init(_ phase: OfflineVideo.Phase?) {
+    switch phase {
+    case .saved: self = .downloaded
+    case .queued, .transferring, .paused: self = .downloading
+    case .failed, nil: self = .missing
+    }
+  }
+}
+
+struct OfflineChoice: Hashable {
+  let bvid: String
+  let cid: Int64
+  static func unique(_ choices: [Self]) -> [Self] {
+    var seen = Set<Self>()
+    return choices.filter { seen.insert($0).inserted }
+  }
+}

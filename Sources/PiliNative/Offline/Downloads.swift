@@ -257,7 +257,7 @@ final class DownloadLifecycle: NSObject, UIApplicationDelegate {
       return .init(rows: rows, recovered: result.recovered || rows.count != result.rows.count)
     }
   }
-  fileprivate func readyIndex() async {
+  func readyIndex() async {
     guard let pending = indexRead else { return }
     let generation = indexGeneration
     do {
