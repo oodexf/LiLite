@@ -236,6 +236,9 @@ struct TheaterSheet: View {
     nonmutating set { model.preferences.bullets = newValue }
   }
   var engagement: EngagementItem? = nil
+  /// Drawn over the picture and its controls once the video has finished (ArchiveEndScreen);
+  /// empty until then.
+  var endScreen: AnyView? = nil
   @AppStorage("theater.actionBar") private var actionsEnabled = true
   @State private var showEngagement = false
   @State private var bulletSettings = false
@@ -406,6 +409,7 @@ struct TheaterSheet: View {
       if !locked{VStack{Spacer();HStack{EpisodeClipPrompt(model:model);Spacer()}.padding(.leading,10)}.padding(.bottom,66)}
       if !locked,let continueBadge{VStack{Spacer();HStack{continueBadge;Spacer()}.padding(.leading,10)}.padding(.bottom,66)}
       if model.storyEnded { StoryFinish(model: model).onAppear { locked = false } }
+      if let endScreen { endScreen }
       // Locked, the player itself draws the closed lock where play was, takes the taps and says
       // how to unlock (Theater.lockedControls).
     }

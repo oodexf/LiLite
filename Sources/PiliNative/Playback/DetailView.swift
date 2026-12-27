@@ -288,6 +288,8 @@ struct DetailView: View {
       seek: model.seek, expand: { theater = true }, upscale: model.upscale
     ).environment(\.styledSubtitles,model.captions)
     .environment(\.playerChrome, inlineChrome(video))
+    // Over the controls too: they would sit on top of its buttons.
+    .overlay { endScreen(video, fullscreen: false) }
     .modifier(
       PlayerKeyboard(
         player:model.engine,toggle:{
@@ -336,6 +338,23 @@ struct DetailView: View {
       },
       bottomWide: AnyView(PlayerQualityMenu(model: model)),
       chapter: AnyView(PlayerChapterChip(model: model) { chapters = true }))
+  }
+  /// The end screen when nothing plays next (#26): replay from the start, or open a
+  /// recommendation here like autoplay does.
+  private func endScreen(_ video: Video, fullscreen: Bool) -> ArchiveEndScreen {
+    ArchiveEndScreen(
+      ending: model.ending, video: video, fullscreen: fullscreen,
+      engagement: video.aid.map { EngagementItem(bvid: video.bvid, aid: $0, episode: nil, copyright: video.copyright) },
+      replay: { [model] in
+        model.ending.dismissFinished()
+        model.seek(0)
+        if !model.playing { model.toggle() }
+      },
+      open: { next in
+        model.ending.dismissFinished()
+        visited = Array((visited + [video.bvid]).suffix(80))
+        following = next
+      })
   }
   private func continueBadge(_ video:Video)->AnyView?{
     guard continuePart,cid==offeredOn,let mark=offeredPart,let part=video.pages?.first(where:{$0.cid==mark.cid}) else{return nil}
@@ -749,6 +768,7 @@ struct DetailView: View {
         let partOrder = $descendingParts
         let sectionOrder = $reversedSections
         let activePart = cid
+        let ending = model.ending
         model.queueEnd = { mode, valid in
           guard let cid = activePart, valid() else { return .end }
           let original = (video.pages ?? []).map(\.cid)
@@ -759,6 +779,10 @@ struct DetailView: View {
           if parts.count > 1,
             let to = mode.after(cid, in: parts, wrap: outside == nil && entries.isEmpty), to != cid
           {
+            if let page = video.pages?.first(where: { $0.cid == to }) {
+              guard await ending.confirm(.part(page, of: video), fullscreen: presentation.wrappedValue), valid()
+              else { return .end }
+            }
             hint.wrappedValue = ArchiveStart(cid: to, seconds: 0)
             selection.wrappedValue = to
             return .advanced
@@ -775,6 +799,8 @@ struct DetailView: View {
             let dest = entries.first(where: { $0.bvid == id })
           {
             if dest.bvid == video.bvid { return .restart }
+            guard await ending.confirm(.collection(dest), fullscreen: presentation.wrappedValue), valid()
+            else { return .end }
             nextArchive.wrappedValue = dest
             return .advanced
           }
@@ -849,7 +875,7 @@ struct DetailView: View {
           covered: { theaterCovering = $0 }, close: { theater = false },
           engagement: video.aid.map {
             EngagementItem(bvid: video.bvid, aid: $0, episode: nil, copyright: video.copyright)
-          })
+          }, endScreen: AnyView(endScreen(video, fullscreen: true)))
       }
       .safeAreaInset(edge: .bottom, spacing: 0) {
         if composeBullet, let uid = accounts.state.active, let cid {
@@ -864,6 +890,11 @@ struct DetailView: View {
       .onChange(of: source.bvid) { _, _ in
         intro.open = false; bulletDraft = ""; commentCount = nil; composeBullet = false
       }
+      .onChange(of: model.finishedAt) { _, _ in
+        guard detail?.bvid == video.bvid else { return }
+        model.ending.finish(video.bvid, owner: accounts.state.owner(.role(.recommend)), excluding: Set(visited))
+      }
+      .onChange(of: model.playing) { _, playing in if playing { model.ending.dismissFinished() } }
       .piliSheet(isPresented: $sponsorPanel) {
         PiliNavigationStack {
           SponsorList(model: model).toolbar {

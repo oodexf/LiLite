@@ -237,11 +237,17 @@ struct PlaybackPanels<Surface: View, Info: View, Replies: View>: View {
     // A thread panel or the side picture preview closes with the swipe that would go Back: the
     // page stays (and keeps playing) under it.
     .background { NavigationPopBlock(active: !replyPanels.isEmpty || gallery != nil).frame(width: 0, height: 0) }
-    .onAppear { onScreen = true }
+    .overlay(alignment: .bottom) { UpNextCard(ending: model.ending) }
+    .onChange(of: comments, initial: true) { _, shown in model.ending.commentsShown = shown }
+    .onAppear {
+      onScreen = true
+      fold.reportOffset = { [ending = model.ending] in ending.scrolled(to: $0) }
+    }
     .onDisappear { onScreen = false; glow.stop() }
     .task(id: glowWanted) { glow.follow(model, wanted: glowWanted) }
     .onChange(of: key) { _, _ in
       fold.offset = 0
+      model.ending.scrolled(to: 0)
       pageMotion.pager?.resetPanelOffsets()
       replyPanels = []
       gallery = nil
@@ -614,7 +620,11 @@ private struct ActivePlaybackPanel<Content: View>: View {
   /// How far the player can fold away (its height minus the bar it leaves behind).
   var limit: CGFloat = 1
   static let bar: CGFloat = 44
+  /// The list's own offset, for the next-video card (PlayerEnding): it waits while the reader is
+  /// down the list and pauses while it moves.
+  @ObservationIgnored var reportOffset: (@MainActor (CGFloat) -> Void)?
   func scrolled(from old: CGFloat, to new: CGFloat) {
+    reportOffset?(new)
     let next = min(limit, max(0, new), offset + max(0, new - old))
     if offset != next { offset = next }
   }
