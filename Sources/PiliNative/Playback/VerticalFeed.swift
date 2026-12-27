@@ -28,7 +28,8 @@ struct VerticalPreparation {
   @Published private(set) var index = 0
   @Published private(set) var error: String?
   @Published var mode: VideoRepeat = .order { didSet { if active { player.verticalMode = mode } } }
-  private var page = 1, loading = false, active = true
+  private var page = 1, active = true
+  private var loading: UUID?
   private var selection = UUID()
   private var warmup: Task<Void, Never>?
   private var prepared: [String: VerticalPreparation] = [:]
@@ -50,7 +51,9 @@ struct VerticalPreparation {
     }
   }
 
+  private var recommendations: (videos: [Video], index: Int, page: Int)?
   private var uploads: CreatorPlaybackCursor?
+  @Published private(set) var uploadsError: String?
   @Published private(set) var uploadMID: Int64?
   @Published private(set) var hasPrevious = false
   @Published private(set) var hasMore = true
@@ -59,11 +62,13 @@ struct VerticalPreparation {
 
   /// Keep the current player and callbacks. Commit the new source only after matching the BV.
   @discardableResult func useUploads(mid: Int64) async -> Bool {
-    guard active, mid > 0 else { return false }
+    guard active else { return false }
     let seed = videos[index], token = UUID(), current = selection
     locating = token
+    uploadsError = nil
     func valid() -> Bool { active && locating == token && selection == current && !Task.isCancelled }
     do {
+      guard mid > 0 else { throw ServiceError("无效的 UP 主编号") }
       guard let aid = ArchiveNumber.av(seed.bvid) else { throw ServiceError("无效的视频编号") }
       let owners = CreatorQueueOwners(try await AccountJar.shared.presentedState())
       let scope = CreatorArchiveScope(source: .uploads(mid), title: "投稿", order: "pubdate",
@@ -77,6 +82,9 @@ struct VerticalPreparation {
       }
       warmup?.cancel()
       selection = UUID()
+      if uploads == nil { recommendations = (videos, index, page) }
+      loading = nil
+      prepared.removeAll()
       rows[position] = videos[index]
       uploads = cursor
       uploadMID = mid
@@ -89,8 +97,30 @@ struct VerticalPreparation {
       error = nil
       schedulePreparation()
       return true
-    } catch { if valid() { self.error = error.localizedDescription } }
+    } catch { if valid() { uploadsError = error.localizedDescription } }
     return false
+  }
+
+  /// Also invalidate a pending lookup when the user swipes back before it finishes.
+  func leaveUploads() {
+    guard active else { return }
+    locating = UUID()
+    uploadsError = nil
+    guard let saved = recommendations else { return }
+    warmup?.cancel()
+    selection = UUID()
+    prepared.removeAll()
+    let current = videos[index]
+    recommendations = nil
+    uploads = nil
+    uploadMID = nil
+    hasPrevious = false
+    hasMore = true
+    page = saved.page
+    videos = VerticalPolicy.restoring(saved.videos, at: saved.index, current: current, id: \.bvid)
+    index = saved.index
+    error = nil
+    schedulePreparation()
   }
 
   func previous() async { await extendUploads(before: true) }
@@ -133,9 +163,10 @@ struct VerticalPreparation {
 
   func more() async {
     if uploads != nil { await extendUploads(before: false); return }
-    guard active, !loading else { return }
-    loading = true
-    defer { loading = false }
+    guard active, loading == nil else { return }
+    let request = UUID()
+    loading = request
+    defer { if loading == request { loading = nil } }
     do {
       var seen = Set(videos.map(\.bvid))
       let policy = RecommendationFilter()
@@ -143,7 +174,7 @@ struct VerticalPreparation {
       for _ in 0..<3 {
         let batch = try await BiliAPI.shared.recommendations(page, mobile: true, screen: MobileFeed.screenEdges())
         guard active, !Task.isCancelled else { return }
-        guard uploads == nil else { return }
+        guard loading == request else { return }
         page += 1
         let fresh = batch.items.filter {
           $0.isVertical == true && $0.recommendationOpensVideo != false && ArchiveNumber.av($0.bvid) != nil
@@ -151,7 +182,7 @@ struct VerticalPreparation {
         }
         if !fresh.isEmpty { videos += fresh; error = nil; break }
       }
-    } catch { if active && uploads == nil && !Task.isCancelled { self.error = error.localizedDescription } }
+    } catch { if active && loading == request && !Task.isCancelled { self.error = error.localizedDescription } }
   }
 
   func select(_ position: Int) async {

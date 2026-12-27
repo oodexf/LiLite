@@ -5,6 +5,15 @@ import Foundation
     let fresh = VerticalPolicy.unique(["B", "A", "B", "D", "C"], excluding: ["A", "D"], id: \.self)
     precondition(fresh == ["B", "C"])
     precondition(VerticalPolicy.unique(["A", "A"], excluding: [], id: \.self) == ["A"])
+    let saved = ["A", "B", "C"]
+    func restore(_ value: String, at index: Int = 1) -> [String] {
+      VerticalPolicy.restoring(saved, at: index, current: value, id: \.self)
+    }
+    precondition(restore("B") == saved)
+    precondition(restore("D") == ["A", "D", "B", "C"])
+    precondition(restore("A") == ["B", "A", "C"])
+    precondition(restore("C") == ["A", "C", "B"])
+    precondition(restore("A", at: 2) == ["B", "C", "A"])
     let now = Date()
     precondition(VerticalPolicy.fresh(now, now: now.addingTimeInterval(299)))
     precondition(!VerticalPolicy.fresh(now, now: now.addingTimeInterval(300)))
