@@ -61,6 +61,16 @@ struct SeasonView: View {
     }
   }
 }
+/// A show from the end screen's 相关推荐, pushed as its own page.
+private struct RelatedShow: Hashable {
+  let id: Int64, title: String, cover: String, index: String?
+  init(_ item: SeasonRelatedPage.Item) {
+    id = item.id
+    title = item.title ?? ""
+    cover = item.cover ?? ""
+    index = item.new_ep?.index_show
+  }
+}
 struct EpisodePlayer: View {
   @Environment(\.libraryPlaybackPanel) private var libraryPanel
   @StateObject private var bulletInspector = BulletInspector()
@@ -71,6 +81,8 @@ struct EpisodePlayer: View {
   var sequence: [SeasonInfo.Episode] = []
   var queueEnd: CloudAdvance? = nil
   var queueStep: CloudStep? = nil
+  /// The queue's next row for the countdown card (稍后再看, playlists).
+  var queuePeek: CloudPeek? = nil
   @State private var following: SeasonInfo.Episode?
   @State private var resolvedEpisodes=[Int64:SeasonInfo.Episode]()
   private var catalogSequence:[SeasonInfo.Episode]{sequence.map{row in row.barred ? row:(resolvedEpisodes[row.id] ?? row)}}
@@ -112,6 +124,8 @@ struct EpisodePlayer: View {
   @State private var theater = false
   @State private var theaterCovering = false
   @State private var reload = 0
+  /// A related show opened from the end screen.
+  @State private var relatedShow: RelatedShow?
   private func episodePlaylist(_ current: SeasonInfo.Episode) -> AnyView? {
     let items=catalogSequence;guard items.count>1 else{return nil}
     return AnyView(SeasonEpisodeSelection(episodes:items,current:current.id,course:course){entry in
@@ -181,7 +195,10 @@ struct EpisodePlayer: View {
       marks: AnyView(ViewportMarks(model: model)),timeline:model.timeline, detached: theaterCovering, toggle: model.toggle,
       seek: model.seek, expand: { theater = true }, upscale: model.upscale
     ).environment(\.styledSubtitles,model.captions)
-    .environment(\.playerChrome, inlineSlots(episode)).modifier(
+    .environment(\.playerChrome, inlineSlots(episode))
+    // Over the controls too: they would sit on top of its buttons.
+    .overlay { endScreen(episode, fullscreen: false) }
+    .modifier(
       PlayerKeyboard(
         player:model.engine,toggle:{if model.ready{model.toggle()}else{manualTicket=ticket(episode);reload+=1}},
         fullscreen:{theater=true},bullets:{dm.toggle()},step:keyboardStep,foreground:!theater,
@@ -397,9 +414,16 @@ struct EpisodePlayer: View {
     let change = $following
     let catalog = catalogSequence
     let ending = model.ending
+    let peek = queuePeek
     model.queueEnd = { mode, valid in
       guard valid() else { return .end }
-      if let queueEnd { return await queueEnd(presentation.wrappedValue, mode) }
+      if let queueEnd {
+        // Read ahead only when the card would wait (the reader is below the player).
+        if let peek, ending.asks(fullscreen: presentation.wrappedValue), let card = await peek(mode) {
+          guard valid(), await ending.confirm(card, fullscreen: presentation.wrappedValue), valid() else { return .end }
+        }
+        return await queueEnd(presentation.wrappedValue, mode)
+      }
       let ids = catalog.filter(\.canRequestPlayback).map(\.id)
       guard let id = mode.after(episode.id, in: ids),
         let next = catalog.first(where: { $0.id == id })
@@ -419,6 +443,41 @@ struct EpisodePlayer: View {
       episode, course: course, start: following == nil ? initialSeconds : 0,
       playNow: mode == .play,
       step: step, seasonType: seasonType,seasonID:seasonID)
+  }
+  /// The show this episode belongs to, for the end screen's related shows and 追番.
+  private var showID: Int64? {
+    ((season ?? loadedSeason)?.season_id ?? seasonID).flatMap { $0 > 0 ? $0 : nil }
+  }
+  /// The end screen when nothing plays next (#26): replay, the catalog's next episode, or a
+  /// related show (fullscreen closes first, then the show opens over this page).
+  private func endScreen(_ episode: SeasonInfo.Episode, fullscreen: Bool) -> EpisodeEndScreen {
+    let playable = catalogSequence.filter(\.canRequestPlayback)
+    let next = playable.firstIndex { $0.id == episode.id }.flatMap { i in
+      playable.indices.contains(i + 1) ? playable[i + 1] : nil
+    }
+    let show = season ?? loadedSeason
+    return EpisodeEndScreen(
+      ending: model.ending, episode: episode, show: show?.title ?? seasonTitle, showID: showID,
+      showType: show?.type ?? seasonType, fullscreen: fullscreen, next: next,
+      replay: { [model] in
+        model.ending.dismissFinished()
+        model.seek(0)
+        if !model.playing { model.toggle() }
+      },
+      playNext: { next in
+        model.ending.dismissFinished()
+        following = next
+      },
+      open: { item in
+        model.ending.dismissFinished()
+        let route = RelatedShow(item)
+        guard theater else { relatedShow = route; return }
+        theater = false
+        Task { @MainActor in
+          try? await Task.sleep(for: .milliseconds(450))
+          relatedShow = route
+        }
+      })
   }
   var body: some View {
     let episode = following ?? self.episode
@@ -446,7 +505,17 @@ struct EpisodePlayer: View {
         episodes: libraryPanel == nil ? episodeCards(episode) : [], model: model, keyStep: keyboardStep,
         entry: entry, closing: !theater, covered: { theaterCovering = $0 }, close: { theater = false },
         engagement: course
-          ? nil : .init(bvid: episode.bvid, aid: episode.aid, episode: episode.id, copyright: 1))
+          ? nil : .init(bvid: episode.bvid, aid: episode.aid, episode: episode.id, copyright: 1),
+        endScreen: AnyView(endScreen(episode, fullscreen: true)))
+    }
+    .onChange(of: model.finishedAt) { _, _ in
+      // Bangumi only; a 试看 ending is not the episode's end.
+      guard !course, !episode.preview, !model.isPreview, prepared == ticket(episode) else { return }
+      model.ending.finishEpisode(episode.id, show: showID)
+    }
+    .onChange(of: model.playing) { _, playing in if playing { model.ending.dismissFinished() } }
+    .navigationDestination(item: $relatedShow) { show in
+      SeasonView(season: .init(season_id: show.id, title: show.title, cover: show.cover, index_show: show.index))
     }
     .mediaMomentSheet($sharingMoment)
     .piliSheet(isPresented: $playbackOptions) { ArchivePlaybackOptions(model: model, actions: optionActions(episode)) }
