@@ -44,6 +44,14 @@ struct PlayerChromeSlots {
   var locked = false
   /// A panel lies over the player (fullscreen 更多): the controls stay down until it goes.
   var suspended = false
+  // The player button layout (PlayerButtonLayout, #26): the page hands over each button it can
+  // draw, and the player shows the ones the layout lists for its surface, in its order. Play,
+  // fullscreen, previous / next (`next`, `previous`) and the 4K / 选集 panels are the player's own.
+  var buttons: [PlayerButtonLayout.Button: AnyView] = [:]
+  /// |◀ before play, fullscreen.
+  var previous: (() -> Void)? = nil
+  /// 点赞 / 投币 / 收藏 as one group, in the order given (the fullscreen header's corner or the row).
+  var engagement: (([PlayerButtonLayout.Button]) -> AnyView)? = nil
 }
 private struct PlayerChromeKey: EnvironmentKey { static let defaultValue = PlayerChromeSlots() }
 extension EnvironmentValues {

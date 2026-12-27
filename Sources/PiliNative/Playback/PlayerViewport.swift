@@ -53,6 +53,8 @@ struct Theater: View {
   /// the chrome takes the menu's anchor away and closes it.
   @State private var holdUntil = 0.0
   @AppStorage("player.seekPreview") private var previews = true
+  @AppStorage(PlayerButtonLayout.key) private var buttonData = Data()
+  private var buttonLayout: PlayerButtonLayout { PlayerButtonLayoutCache.layout(buttonData) }
   @AccessibilityFocusState private var controlsFocused: Bool
   /// The picture and its layers; `body` adds the behaviour (split for the type checker).
   private var stage: some View {
@@ -411,6 +413,7 @@ struct Theater: View {
   @ViewBuilder private func fullscreenControls(size: CGSize, safe: CGSize, insets: EdgeInsets, picture: CGFloat) -> some View {
     let open = slots.panels.first { $0.id == panel }
     let edges = chromeEdges(safe: safe, insets: insets, picture: picture)
+    let surface: PlayerButtonLayout.Surface = size.width < size.height ? .portraitFull : .landscapeFull
     ZStack {
       if visible {
         fullscreenShade(open: open != nil, height: size.height).transition(.opacity)
@@ -419,7 +422,7 @@ struct Theater: View {
         }
         VStack(alignment: .leading, spacing: 0) {
           PlayerStatusRow().padding(.top, 6)
-          fullscreenHeader
+          fullscreenHeader(surface)
           Spacer(minLength: 0)
           if !live, clock.duration > 0 {
             FullscreenSeekBar(
@@ -434,7 +437,7 @@ struct Theater: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else {
-              fullscreenButtons.transition(.opacity)
+              fullscreenButtons(surface).transition(.opacity)
             }
           }
         }
@@ -457,7 +460,7 @@ struct Theater: View {
       // The reference player's clear-screen lock: as the rows fade out, the lock fades in where
       // play / pause was (same cell, same moment — `lockExpired` is already false when the
       // controls go), and stays 3 s.
-      if !visible, !lockExpired, slots.lock != nil, !slots.suspended {
+      if !visible, !lockExpired, slots.lock != nil, !slots.suspended, buttonLayout.shows(surface, .lock) {
         lockOffer.padding(edges).transition(.opacity)
       }
       // The format chip plays on its own whether or not the controls are up: under the header
@@ -504,7 +507,7 @@ struct Theater: View {
     }
     .ignoresSafeArea().allowsHitTesting(false)
   }
-  private var fullscreenHeader: some View {
+  private func fullscreenHeader(_ surface: PlayerButtonLayout.Surface) -> some View {
     HStack(spacing: 0) {
       if let close = slots.close {
         Button(action: close) {
@@ -520,7 +523,7 @@ struct Theater: View {
           .padding(.leading, -3).layoutPriority(-1)
       }
       Spacer(minLength: 16)
-      if let tools = slots.tools { tools.simultaneousGesture(TapGesture().onEnded { holdChrome() }) }
+      headerTools(surface).simultaneousGesture(TapGesture().onEnded { holdChrome() })
     }
     .frame(height: 44)
     // The first and last glyphs line up with the bars' edges, not their 44 pt cells.
@@ -540,22 +543,32 @@ struct Theater: View {
       }
     }
   }
-  private var fullscreenButtons: some View {
-    HStack(spacing: 0) {
-      Button { playPause(); wake() } label: {
-        Image(systemName: clock.playing ? "pause.fill" : "play.fill")
-          .font(.system(size: 27, weight: .medium))
-          .frame(width: 44, height: 48, alignment: .leading).contentShape(Rectangle())
-          .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
-          .contentTransition(.symbolEffect(.replace))
-      }.accessibilityLabel(clock.playing ? "暂停" : "播放").disabled(!clock.ready)
-      if let next = slots.next {
-        Button { next(); wake() } label: {
-          Image(systemName: "forward.end.fill")
-            .font(.system(size: 21, weight: .medium))
-            .frame(width: 44, height: 48, alignment: .leading).contentShape(Rectangle())
-            .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
-        }.accessibilityLabel("下一集").padding(.leading, 22)
+  /// The header's icons in the layout's order. The page's own extras (`tools`: send a bullet,
+  /// picture fit) go before 更多; like / coin / favourite placed in the corner come first.
+  @ViewBuilder private func headerTools(_ surface: PlayerButtonLayout.Surface) -> some View {
+    let layout = buttonLayout
+    let icons = layout.shown(surface, .header)
+    HStack(spacing: 4) {
+      if let engagement = slots.engagement, !layout[surface].topRight.isEmpty {
+        engagement(layout[surface].topRight).padding(.trailing, 6)
+      }
+      ForEach(icons.filter { $0 != .more }) { b in
+        if let view = slots.buttons[b] { view }
+      }
+      if let tools = slots.tools { tools }
+      if icons.contains(.more), let more = slots.buttons[.more] { more }
+    }
+  }
+  private func fullscreenButtons(_ surface: PlayerButtonLayout.Surface) -> some View {
+    let layout = buttonLayout
+    // Previous / next only where the page can step.
+    let leading = layout.shown(surface, .leading).filter {
+      $0 == .play || ($0 == .next && slots.next != nil) || ($0 == .previous && slots.previous != nil)
+    }
+    let trailing = layout.shown(surface, .trailing)
+    return HStack(spacing: 0) {
+      ForEach(Array(leading.enumerated()), id: \.element) { i, b in
+        fullscreenStep(b).padding(.leading, i == 0 ? 0 : 22)
       }
       if live {
         Text("直播").font(.system(size: 15, weight: .semibold)).padding(.leading, 12)
@@ -570,20 +583,59 @@ struct Theater: View {
           } label: { PlayerWordGlyph(text: "还原") }
             .accessibilityLabel("还原画面").transition(.opacity)
         }
-        ForEach(slots.panels) { p in
-          Button {
-            TouchFeedback.light()
-            afterTouch {
-              withAnimation(PlayerChromeMotion.panel) { panel = p.id }
-              wake()
+        ForEach(Array(trailing.enumerated()), id: \.element) { i, b in
+          if b.cornerCapable {
+            // Like / coin / favourite together, where the first of them stands.
+            if trailing.firstIndex(where: \.cornerCapable) == i, let engagement = slots.engagement {
+              engagement(trailing.filter(\.cornerCapable)).simultaneousGesture(TapGesture().onEnded { holdChrome() })
             }
-          } label: { PlayerWordGlyph(text: p.title) }
+          } else if let p = slots.panels.first(where: { $0.id == Self.panelID(b) }) {
+            Button {
+              TouchFeedback.light()
+              afterTouch {
+                withAnimation(PlayerChromeMotion.panel) { panel = p.id }
+                wake()
+              }
+            } label: { PlayerWordGlyph(text: p.title) }
+          } else if let view = slots.buttons[b] {
+            view.simultaneousGesture(TapGesture().onEnded { holdChrome() })
+          }
         }
         if let menus = slots.menus { menus.simultaneousGesture(TapGesture().onEnded { holdChrome() }) }
       }
       .padding(.trailing, -10)
     }
     .frame(height: 48)
+  }
+  /// The fullscreen panel a layout button opens (PlayerPanelSlot ids).
+  private static func panelID(_ b: PlayerButtonLayout.Button) -> String? {
+    switch b {
+    case .quality: "quality"
+    case .episodes: "episodes"
+    default: nil
+    }
+  }
+  @ViewBuilder private func fullscreenStep(_ b: PlayerButtonLayout.Button) -> some View {
+    switch b {
+    case .play:
+      Button { playPause(); wake() } label: {
+        Image(systemName: clock.playing ? "pause.fill" : "play.fill")
+          .font(.system(size: 27, weight: .medium))
+          .frame(width: 44, height: 48, alignment: .leading).contentShape(Rectangle())
+          .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+          .contentTransition(.symbolEffect(.replace))
+      }.accessibilityLabel(clock.playing ? "暂停" : "播放").disabled(!clock.ready)
+    case .previous, .next:
+      if let step = b == .next ? slots.next : slots.previous {
+        Button { step(); wake() } label: {
+          Image(systemName: b == .next ? "forward.end.fill" : "backward.end.fill")
+            .font(.system(size: 21, weight: .medium))
+            .frame(width: 44, height: 48, alignment: .leading).contentShape(Rectangle())
+            .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+        }.accessibilityLabel(b == .next ? "下一集" : "上一集")
+      }
+    default: EmptyView()
+    }
   }
   private func holdChrome() {
     holdUntil = ProcessInfo.processInfo.systemUptime + 12
@@ -717,15 +769,15 @@ struct Theater: View {
     .animation(PlayerChromeMotion.inline(visible), value: visible)
     .accessibilityElement(children: .contain).accessibilityFocused($controlsFocused)
   }
+  /// The layout's 竖屏 buttons: play and previous / next left of the bar, the rest right of the
+  /// time (PlayerButtonLayout).
   private var compactRow: some View {
-    HStack(spacing: 0) {
-      Button { playPause(); wake() } label: {
-        Image(systemName: clock.playing ? "pause.fill" : "play.fill")
-          .font(.system(size: 20, weight: .medium))
-          .frame(width: 46, height: 44).contentShape(Rectangle())
-          .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
-          .contentTransition(.symbolEffect(.replace))
-      }.accessibilityLabel(clock.playing ? "暂停" : "播放").disabled(!clock.ready)
+    let layout = buttonLayout
+    let leading = layout.shown(.portrait, .leading)
+    let trailing = layout[.portrait].buttons.filter { $0.region(fullscreen: false) != .leading }
+    return HStack(spacing: 0) {
+      ForEach(leading) { compactButton($0) }
+      if leading.isEmpty { Color.clear.frame(width: 8, height: 44) }
       if !live, clock.duration > 0 {
         ViewportSeekBar(
           clock: clock, readout: clock.readout, seek: jump, editing: edit, compact: false,
@@ -748,6 +800,25 @@ struct Theater: View {
           PlayerGlyph(symbol: "arrow.up.left.and.down.right.magnifyingglass", size: 17)
         }.accessibilityLabel("还原画面").transition(.opacity)
       }
+      ForEach(trailing) { compactButton($0) }
+    }
+    .frame(height: 44)
+    .background(alignment: .bottom) {
+      LinearGradient(colors: [.black.opacity(0), .black.opacity(0.6)], startPoint: .top, endPoint: .bottom)
+        .frame(height: 64).allowsHitTesting(false)
+    }
+  }
+  @ViewBuilder private func compactButton(_ b: PlayerButtonLayout.Button) -> some View {
+    switch b {
+    case .play:
+      Button { playPause(); wake() } label: {
+        Image(systemName: clock.playing ? "pause.fill" : "play.fill")
+          .font(.system(size: 20, weight: .medium))
+          .frame(width: 46, height: 44).contentShape(Rectangle())
+          .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+          .contentTransition(.symbolEffect(.replace))
+      }.accessibilityLabel(clock.playing ? "暂停" : "播放").disabled(!clock.ready)
+    case .fullscreen:
       if let expand {
         Button { expand() } label: {
           FullscreenCornersGlyph()
@@ -762,11 +833,8 @@ struct Theater: View {
           }.disabled(!player.supportsSystemVideo)
         }
       }
-    }
-    .frame(height: 44)
-    .background(alignment: .bottom) {
-      LinearGradient(colors: [.black.opacity(0), .black.opacity(0.6)], startPoint: .top, endPoint: .bottom)
-        .frame(height: 64).allowsHitTesting(false)
+    default:
+      if let view = slots.buttons[b] { view }
     }
   }
   private func topBar(width: CGFloat) -> some View {

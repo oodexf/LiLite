@@ -221,6 +221,8 @@ struct TheaterSheet: View {
   /// Read once on entry: folding or unfolding a Duo mid-fullscreen must not rotate it back.
   @State private var entryMode = TheaterOrientation.defaultMode
   private var orientation: Int { orientationPref ?? entryMode }
+  /// The 转屏 button's choice, until fullscreen closes.
+  @State private var turned: FullscreenMode?
   @AppStorage("theater.lockButton") private var allowLock = true
   @AppStorage("theater.captureButton") private var allowCapture = true
   @ObservedObject var model: PlayerModel
@@ -247,7 +249,7 @@ struct TheaterSheet: View {
   @State private var infoPulse = 0
   @Environment(\.dismiss) private var dismiss
   var body: some View {
-    FullscreenStage(mode: FullscreenMode(rawValue: orientation) ?? .video,
+    FullscreenStage(mode: turned ?? FullscreenMode(rawValue: orientation) ?? .video,
       picture: model.engine.playbackSize, entry: entry, closing: closing,
       inline: { InlinePlayerFrame.current(model.engine) }, covered: covered, finish: { dismiss() }) {
       TheaterWorkspace(open: drawer && !locked, close: closeDrawer) { playback } panel: {
@@ -296,14 +298,22 @@ struct TheaterSheet: View {
     }
   }
   /// The fullscreen chrome's contents (laid out by Theater's fullscreen controls): ✕ and the
-  /// title, a row of white icons, then play / next and the 4K · 选集 · 倍速 words.
+  /// title, a row of white icons, then play / next and the 4K · 选集 · 倍速 words. Which buttons
+  /// show, and in what order, is the player button layout's (PlayerButtonLayout, #26).
   private var slots: PlayerChromeSlots {
     var s = PlayerChromeSlots(title: title)
     s.close = { close() }
     s.tools = AnyView(tools)
+    s.buttons = buttons
+    if actionsEnabled, let engagement {
+      s.engagement = { parts in
+        AnyView(EngagementBar(item: engagement, only: parts).environment(\.engagementCompact, true).frame(height: 44))
+      }
+    }
     // A new identity per stream replays the chip's entrance.
     s.info = infoShown ? model.streamInfo.map { AnyView(PlayerFormatChip(info: $0).id(infoPulse)) } : nil
     s.next = keyStep.map { step in { TouchFeedback.light(); step(true) } }
+    s.previous = keyStep.map { step in { TouchFeedback.light(); step(false) } }
     if !model.availableQualities.isEmpty {
       s.panels.append(PlayerPanelSlot(
         id: "quality", title: model.switching ? "切换中" : PlayerStreamInfo.shortName(model.quality),
@@ -312,32 +322,26 @@ struct TheaterSheet: View {
     if episodes.count > 1 {
       s.panels.append(PlayerPanelSlot(id: "episodes", title: "选集", content: AnyView(PlayerEpisodeStrip(cards: episodes))))
     }
-    s.menus = AnyView(
-      HStack(spacing: 18) {
-        // Lists without covers (the library queue) keep the side panel.
-        if episodes.count <= 1, playlist != nil {
-          Button { openDrawer() } label: { PlayerWordGlyph(text: "选集") }
-        }
-        PlayerSpeedMenu(model: model, word: true)
-      })
     s.lock = allowLock || locked ? { toggleLock() } : nil
     s.locked = locked
     s.suspended = drawer && !locked
     return s
   }
-  /// The header icons: cast, bullets, send a bullet, picture in picture, capture, picture fit,
-  /// subtitles, more. A portrait (vertical video) screen has room for the essentials only; the
-  /// rest stay in 更多.
+  /// The header's fixed extras, between the layout's icons and 更多: send a bullet, picture fit.
   private var tools: some View {
-    ViewThatFits(in: .horizontal) {
-      toolRow(full: true)
-      toolRow(full: false)
+    HStack(spacing: 4) {
+      if let cid = subject?.cid, let bvid = subject?.bvid {
+        EpisodeBulletAction(cid: cid, bvid: bvid, model: model, glyph: true)
+      }
+      PlayerFitMenu(player: model.engine, session: PictureSession.shared(model.engine), tool: true)
     }
   }
-  @ViewBuilder private func toolRow(full: Bool) -> some View {
-    // 44 pt cells 50 pt apart, as in the reference header.
-    HStack(spacing: full ? 6 : 2) {
-      if full { PlayerRoutePicker().accessibilityLabel("隔空播放") }
+  /// Every button the fullscreen player can draw, by the layout's name; the player shows the
+  /// ones the layout lists (header icons, the bottom row's words and icons).
+  private var buttons: [PlayerButtonLayout.Button: AnyView] {
+    var b: [PlayerButtonLayout.Button: AnyView] = [:]
+    b[.airPlay] = AnyView(PlayerRoutePicker().accessibilityLabel("隔空播放"))
+    b[.bullets] = AnyView(
       Button {
         TouchFeedback.light()
         showBullets.toggle()
@@ -347,16 +351,11 @@ struct TheaterSheet: View {
       .accessibilityLabel(showBullets ? "关闭弹幕" : "开启弹幕")
       .contextMenu {
         Button("弹幕设置", systemImage: "slider.horizontal.3") { bulletSettings = true }
-      }
-      if let cid = subject?.cid, let bvid = subject?.bvid {
-        EpisodeBulletAction(cid: cid, bvid: bvid, model: model, glyph: true)
-      }
-      PlayerPiPButton(player: model.engine, tool: true)
-      if full {
-        if allowCapture { CaptureButton(player: model.engine, tool: true) }
-        PlayerFitMenu(player: model.engine, session: PictureSession.shared(model.engine), tool: true)
-        PlayerCaptionMenu(session: model.captions, tool: true)
-      }
+      })
+    b[.pictureInPicture] = AnyView(PlayerPiPButton(player: model.engine, tool: true))
+    if allowCapture { b[.capture] = AnyView(CaptureButton(player: model.engine, tool: true)) }
+    b[.captions] = AnyView(PlayerCaptionMenu(session: model.captions, tool: true))
+    b[.more] = AnyView(
       Button {
         TouchFeedback.light()
         openDrawer()
@@ -369,8 +368,27 @@ struct TheaterSheet: View {
           withAnimation(.snappy(duration: 0.3)) { showTimeline.toggle() }
         }
         Button("弹幕设置", systemImage: "slider.horizontal.3") { bulletSettings = true }
-      }
+      })
+    b[.speed] = AnyView(PlayerSpeedMenu(model: model, word: true))
+    // Lists without covers (the library queue) keep the side panel; with covers 选集 is a panel.
+    if episodes.count <= 1, playlist != nil {
+      b[.episodes] = AnyView(Button { openDrawer() } label: { PlayerWordGlyph(text: "选集") })
     }
+    b[.rotate] = AnyView(
+      Button { rotate() } label: {
+        Image(systemName: "rectangle.portrait.rotate").font(.system(size: 19, weight: .medium))
+          .frame(width: 40, height: 48).contentShape(Rectangle())
+          .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+      }
+      .accessibilityLabel("转屏"))
+    return b
+  }
+  /// 转屏: the other orientation, for this fullscreen only.
+  private func rotate() {
+    TouchFeedback.light()
+    let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      .first { $0.activationState == .foregroundActive }
+    turned = scene?.interfaceOrientation.isLandscape == true ? .portrait : .landscape
   }
   private var playback: some View {
     ZStack(alignment: .topTrailing) {

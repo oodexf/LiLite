@@ -133,6 +133,8 @@ PlaybackOptionsView/番剧片头片尾
 PlaybackOptionsView/蜂窝网络
 PlaybackOptionsView/视频比例
 PlaybackOptionsView/视频解码
+PlayerButtonSettings/恢复默认
+PlayerButtonSettings/按钮位置
 PlayerPreferencePanel/上下滑动切换全屏
 PlayerPreferencePanel/上下滑动调节亮度和音量
 PlayerPreferencePanel/使用横屏布局
@@ -157,6 +159,7 @@ PlayerPreferencePanel/拖动时预览画面
 PlayerPreferencePanel/按视频时长比例滑动
 PlayerPreferencePanel/提前载入播放器
 PlayerPreferencePanel/播完退出全屏
+PlayerPreferencePanel/播放器按钮
 PlayerPreferencePanel/播放器调整仅用于本次播放
 PlayerPreferencePanel/播放器音量与均衡
 PlayerPreferencePanel/播放手势

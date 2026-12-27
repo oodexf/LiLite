@@ -56,6 +56,7 @@ struct SettingSearchRow: Identifiable {
     "VersionPanel": "版本与更新",
     "ReplyFilterPanel": "评论设置",
     "SpeedSettings": "播放倍速",
+    "PlayerButtonSettings": "播放器按钮",
     "ThemePicker": "主题颜色",
     "TypographyPanel": "字体与字号",
     "DisplayPanel": "刷新率",
