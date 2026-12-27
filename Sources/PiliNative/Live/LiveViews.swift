@@ -797,7 +797,7 @@ struct LivePlayer: View {
   }
   @ViewBuilder private func actions(_ selection: LiveActionSelection) -> some View {
     if let sender = selection.sender {
-      LiveSenderCardView(sender: sender) { text in
+      LiveSenderCardView(sender: sender, room: identity?.room_id, shield: $shield) { text in
         if sender.room == identity?.room_id && sender.owner == accounts.state.active { mentionText = text }
       }
     } else {
