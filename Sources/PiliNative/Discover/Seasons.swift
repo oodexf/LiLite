@@ -396,6 +396,7 @@ struct EpisodePlayer: View {
     let presentation = $theater
     let change = $following
     let catalog = catalogSequence
+    let ending = model.ending
     model.queueEnd = { mode, valid in
       guard valid() else { return .end }
       if let queueEnd { return await queueEnd(presentation.wrappedValue, mode) }
@@ -404,6 +405,7 @@ struct EpisodePlayer: View {
         let next = catalog.first(where: { $0.id == id })
       else { return mode == .cycle && ids.isEmpty ? .restart : .end }
       if next.id == episode.id { return .restart }
+      guard await ending.confirm(.episode(next), fullscreen: presentation.wrappedValue), valid() else { return .end }
       change.wrappedValue = next
       return .advanced
     }

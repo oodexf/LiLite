@@ -287,6 +287,8 @@ final class PlayerModel: ObservableObject {
     storyAction?(choice)
   }
   @Published private(set) var finishedAt = UUID()
+  /// The end screen and the next-video card (#26).
+  let ending = PlayerEnding()
   private var finishedNotice: NSObjectProtocol?
   private var failedNotice: NSObjectProtocol?
   private var loader: MediaLoader?
@@ -1482,6 +1484,7 @@ final class PlayerModel: ObservableObject {
     if wantsStart { ListenQueue.shared.stop() }
   }
   func stop() {
+    ending.reset()
     chosenAddresses=nil
     systemMedia.close()
     soundTask?.cancel()
