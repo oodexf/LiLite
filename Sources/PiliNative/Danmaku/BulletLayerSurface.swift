@@ -34,7 +34,7 @@ struct BulletLayerSurface: UIViewRepresentable {
     private var itemWatch: AnyCancellable?
     private var stateWatch: AnyCancellable?
     private weak var boundItem: AnyObject?
-    private var jump: NSObjectProtocol?, picks: AnyCancellable?
+    private var jump: NSObjectProtocol?, picks: AnyCancellable?, carrying: Task<Void, Never>?
     private var worker: Task<Void, Never>?, ticket = UUID(), lastSize = CGSize.zero, fps = 0
     private var shifts = [Row: Shift](), lastNow = -Double.infinity
     /// Layers a new plan placed differently, left to finish their flight.
@@ -86,6 +86,23 @@ struct BulletLayerSurface: UIViewRepresentable {
     private func attachItem() {
       let item = window == nil || scene == nil ? nil : player?.playbackItem
       guard boundItem !== item else { return }
+      // The same media on another item (PlayerModel moving between HLS and the bridge's movie):
+      // the bullets stay, held on the old item's stopped clock like the held picture, and move to
+      // the new item's clock once it is ready instead of leaving the screen.
+      if let old = boundItem, let next = item as? AVPlayerItem, let current = sync as? AVSynchronizedLayer,
+        PlaybackItemSuccession.same(old, next)
+      {
+        carrying?.cancel()
+        carrying = Task { @MainActor [weak self, weak next] in
+          for _ in 0..<60 where next?.status != .readyToPlay {
+            try? await Task.sleep(for: .milliseconds(50))
+            if Task.isCancelled { return }
+          }
+          guard let self, let next, self.player?.playbackItem === next, self.sync === current else { return }
+          if next.status == .readyToPlay { self.carry(current, to: next) } else { self.detachItem(); self.attachItem() }
+        }
+        return
+      }
       detachItem()
       guard let item, let player else { return }
       let timing: CALayer = (item as? AVPlayerItem).map { AVSynchronizedLayer(playerItem: $0) } ?? CALayer()
@@ -97,6 +114,24 @@ struct BulletLayerSurface: UIViewRepresentable {
         MainActor.assumeIsolated { self?.refresh() }
       }
       jump = NotificationCenter.default.addObserver(forName: player.engineKind == .mpv ? .piliEngineTimeJumped : .AVPlayerItemTimeJumped, object: item, queue: .main) {
+        [weak self] _ in MainActor.assumeIsolated { self?.lastNow = -.infinity; self?.refresh() }
+      }
+      refresh()
+    }
+    private func carry(_ current: AVSynchronizedLayer, to item: AVPlayerItem) {
+      carrying = nil
+      let timing = AVSynchronizedLayer(playerItem: item)
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      timing.frame = bounds
+      layer.insertSublayer(timing, above: current)
+      for l in current.sublayers ?? [] { timing.addSublayer(l) }
+      current.removeFromSuperlayer()
+      CATransaction.commit()
+      sync = timing
+      boundItem = item
+      if let jump { NotificationCenter.default.removeObserver(jump) }
+      jump = NotificationCenter.default.addObserver(forName: .AVPlayerItemTimeJumped, object: item, queue: .main) {
         [weak self] _ in MainActor.assumeIsolated { self?.lastNow = -.infinity; self?.refresh() }
       }
       refresh()
@@ -194,6 +229,7 @@ struct BulletLayerSurface: UIViewRepresentable {
       return kept
     }
     private func detachItem() {
+      carrying?.cancel(); carrying = nil
       if let timer { player?.removeTimeObserver(timer) }; timer = nil
       if let jump { NotificationCenter.default.removeObserver(jump) }; jump = nil
       clearRows(); sync?.removeFromSuperlayer(); sync = nil; boundItem = nil; stateWatch = nil

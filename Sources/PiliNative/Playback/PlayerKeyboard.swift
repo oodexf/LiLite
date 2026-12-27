@@ -364,7 +364,7 @@ struct PlayerKeyboard: ViewModifier {
       .onChange(of: locked) { _, _ in cancelHolds() }
       .onChange(of: scope) { _, _ in reset() }
       .onReceive(player.itemPublisher) { i in
-        let next = i.map(ObjectIdentifier.init)
+        let next = PlaybackItemSuccession.identity(i)
         if lastItem != next {
           cancelHolds()
           lastItem = next

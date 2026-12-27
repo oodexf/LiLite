@@ -56,6 +56,8 @@ final class PlayerModel: ObservableObject {
     set {
       if newValue.isFinite && newValue > 0 {
         engine.defaultRate = newValue
+        // defaultRate only applies at the next play(): playback under way takes the choice now.
+        if engine.rate != 0, engine.rate != newValue { engine.rate = newValue }
         if engine.engineKind == .avplayer, let item = player.currentItem { VideoTransport.prepare(player, item) }
       }
     }
@@ -1260,6 +1262,7 @@ final class PlayerModel: ObservableObject {
     }
     bridge?.seek(to: time)
     PlaybackItemSuccession.record(old, next)
+    NotificationCenter.default.post(name: .piliPlaybackItemSucceeding, object: player)
     observe(next, autoplay: wantsStart, continuing: true)
   }
   private static func stopProgressiveRetry(_ error: Error) -> Bool {

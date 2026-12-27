@@ -45,6 +45,7 @@ private struct GestureCanvas:View{
   @State private var burst = 0.0
   @State private var burstEnd: Task<Void,Never>?
   @State private var boostedItem: AnyObject?
+  @State private var itemLineage: ObjectIdentifier?
   @State private var start: Double?
   @State private var feedback: String?
   /// Volume / brightness while sliding: shown as the original's centred icon pill.
@@ -248,7 +249,12 @@ private struct GestureCanvas:View{
       }
     }.accessibilityHidden(true).onChange(of: scrub) { _, t in viewportTouch?.horizontalSeek = t }
       .onChange(of:scene){_,state in if state != .active{cancel()}}
-      .onReceive(model.player.itemPublisher.dropFirst()){_ in cancel()}
+      // The same media moving to another item (HLS and the bridge's movie) keeps a held boost.
+      .onReceive(model.player.itemPublisher) { item in
+        let lineage = PlaybackItemSuccession.identity(item)
+        if let itemLineage, itemLineage != lineage { cancel() }
+        itemLineage = lineage
+      }
       // The volume buttons, while the player keeps the system's HUD away: its own level, briefly.
       .onReceive(SystemVolume.shared.external) { value in
         guard start == nil else { return }
