@@ -57,6 +57,14 @@ extension CloudEntry {
     }
   }
 }
+extension CloudPlaybackList {
+  /// The row after the current one for the next-video card (PlayerEnding, #26), read ahead
+  /// without moving to it; nil when the list would stop, replay this row or could not tell.
+  func upNext(_ mode: VideoRepeat) async -> PlayerEnding.UpNext? {
+    guard let next = try? await previewNext(mode), case .item = next.decision, let item = next.item else { return nil }
+    return .queue(item, list: kind.title)
+  }
+}
 enum LibraryPlaylistSignature {
   static func key(_ str: String) -> String {
     SHA256.hash(data: Data(str.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -115,12 +123,14 @@ struct LibraryPlaylist: View {
                 author: nil), initialPage: p, libraryPoint: list.point(slot),
               queueEnd: { await list.ended($0, $1) },
               queueStep: { await list.advance($0, fullscreen: $1) },
+              queuePeek: { await list.upNext($0) },
               resumeFullscreen: list.resumeFullscreen
             ).id(slot.item.id)
           case .episode(let id):
             EpisodeLink(
               id: id, queueEnd: { await list.ended($0, $1) },
               queueStep: { await list.advance($0, fullscreen: $1) },
+              queuePeek: { await list.upNext($0) },
               resumeFullscreen: list.resumeFullscreen
             ).id(slot.item.id)
           default: EmptyView()

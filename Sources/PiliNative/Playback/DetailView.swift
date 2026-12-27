@@ -48,6 +48,8 @@ struct DetailView: View {
   @State private var detailOwner: String?
   var queueEnd: CloudAdvance? = nil
   var queueStep: CloudStep? = nil
+  /// The queue's next row for the countdown card (稍后再看, playlists).
+  var queuePeek: CloudPeek? = nil
   @State private var following: Video?
   @State private var descendingParts = false
   @State private var reversedSections = Set<Int64>()
@@ -765,6 +767,7 @@ struct DetailView: View {
         let chain = $visited
         let hint = $startHint
         let outside = following == nil ? queueEnd : nil
+        let peek = following == nil ? queuePeek : nil
         let partOrder = $descendingParts
         let sectionOrder = $reversedSections
         let activePart = cid
@@ -788,6 +791,11 @@ struct DetailView: View {
             return .advanced
           }
           if let outside {
+            // Read ahead only when the card would wait (the reader is below the player).
+            if let peek, ending.asks(fullscreen: presentation.wrappedValue), let card = await peek(mode) {
+              guard valid(), await ending.confirm(card, fullscreen: presentation.wrappedValue), valid()
+              else { return .end }
+            }
             let result = await outside(presentation.wrappedValue, mode)
             if result == .restart, let first = parts.first, first != cid {
               hint.wrappedValue = ArchiveStart(cid: first, seconds: 0)

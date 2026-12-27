@@ -97,6 +97,7 @@ struct EpisodeLink: View {
   var initialSeconds: Double? = nil
   var queueEnd: CloudAdvance? = nil
   var queueStep: CloudStep? = nil
+  var queuePeek: CloudPeek? = nil
   @State private var sequence: [SeasonInfo.Episode] = []
   @State private var seasonType: Int?
   @State private var seasonTitle: String?
@@ -111,7 +112,7 @@ struct EpisodeLink: View {
       if let episode {
         EpisodePlayer(
           episode: episode, initialSeconds: initialSeconds, sequence: sequence, queueEnd: queueEnd,
-          queueStep: queueStep,
+          queueStep: queueStep, queuePeek: queuePeek,
           resumeFullscreen: resumeFullscreen, seasonType: seasonType, seasonTitle: seasonTitle,seasonID:sid,
           season: season)
       } else if let error {
