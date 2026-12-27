@@ -12,9 +12,11 @@ struct PlayerButtonLayout: Codable, Equatable {
     var buttons: [Button]
     var topRight: [Button] = []
   }
-  var portrait = Bar(buttons: [.play, .bullets, .quality, .fullscreen])
-  var portraitFull = Bar(buttons: [.play, .next, .bullets, .quality, .speed, .rotate, .lock, .more])
-  var landscapeFull = Bar(buttons: [.play, .next, .episodes, .bullets, .captions, .quality, .speed, .lock, .capture, .more])
+  // The defaults are what the player drew before the layout existed (frontend, #26).
+  var portrait = Bar(buttons: [.play, .fullscreen])
+  var portraitFull = Bar(buttons: [.play, .next, .quality, .episodes, .speed, .bullets, .pictureInPicture, .more, .lock])
+  var landscapeFull = Bar(buttons: [.play, .next, .quality, .episodes, .speed, .airPlay, .bullets, .pictureInPicture,
+    .capture, .captions, .more, .lock])
   var verticalFeed = Bar(buttons: [.follow, .like, .replies, .favorite, .coin, .share, .more])
 
   subscript(_ surface: Surface) -> Bar {

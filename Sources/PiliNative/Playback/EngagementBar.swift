@@ -31,9 +31,12 @@ struct EngagementBar: View {
   var counts: EngagementCounts? = nil
   /// Extra columns appended to the same evenly spaced row (cache, later, share).
   var extras: AnyView? = nil
+  /// Only these of 点赞 / 投币 / 收藏, in this order (the player button layout, #26); nil for the
+  /// whole row.
+  var only: [PlayerButtonLayout.Button]? = nil
   @EnvironmentObject private var accounts: AccountContext
   var body: some View {
-    ScopedEngagement(item:item,keyboard:keyboard,counts:counts,extras:extras).id(item.key + ":" + (accounts.state.active ?? "")+":"+(keyboard?.scope ?? "tap"))
+    ScopedEngagement(item:item,keyboard:keyboard,counts:counts,extras:extras,only:only).id(item.key + ":" + (accounts.state.active ?? "")+":"+(keyboard?.scope ?? "tap"))
   }
 }
 private struct EngagementFillsKey: EnvironmentKey { static let defaultValue = false }
@@ -130,6 +133,7 @@ private struct ScopedEngagement: View {
   var keyboard:PlayerKeyTicket?=nil
   var counts: EngagementCounts? = nil
   var extras: AnyView? = nil
+  var only: [PlayerButtonLayout.Button]? = nil
   private func caption(_ fallback: String, _ n: Int?) -> String {
     guard let n, n > 0 else { return fallback }
     return n.formatted(.number.notation(.compactName))
@@ -155,46 +159,65 @@ private struct ScopedEngagement: View {
   @State private var refresh = 0
   @State private var revision = 0
   private var uid: String? { accounts.state.active }
+  private var likeColumn: some View {
+    ArchiveActionColumn(symbol: "hand.thumbsup",
+      title: caption("点赞", counts?.like), active: state.liked, icon: .likeFill, pulse: likePulse &+ animation)
+      .accessibilityLabel("赞")
+      .overlay{TripleTouch(owner:item.key+":"+(uid ?? "")){effect in
+        switch effect{case .like:Task{await like()}
+        case .armTriple:TouchFeedback.light()
+        case .triple:Task{await commitHeldTriple()}
+        default:break}
+      }.accessibilityHidden(true)}
+      .accessibilityAddTraits(.isButton).accessibilityAction { Task { await like() } }
+      .accessibilityAction(named: "一键三连") { askForTriple() }
+  }
+  private var coinColumn: some View {
+    Button {
+      if uid == nil {
+        alert = "请先登录"
+      } else if state.coins >= item.maxCoins {
+        alert = "已经投过币了"
+      } else {
+        coins = true
+      }
+    } label: {
+      ArchiveActionColumn(symbol: ArchiveActionColumn.coin,
+        title: caption("投币", counts?.coin), active: state.contributed, icon: .coinFill, pulse: coinAnimation)
+    }.accessibilityLabel("投币")
+  }
+  @ViewBuilder private var favoriteColumn: some View {
+    if let rid = item.rid, let uid {
+      Button {
+        if quick { Task { await quickFavorite(rid, uid) } } else { pick = true }
+      } label: {
+        ArchiveActionColumn(symbol: "star",
+          title: caption("收藏", counts?.favorite), active: state.starred, icon: .starFill,
+          pulse: starPulse &+ animation)
+      }.accessibilityLabel("收藏")
+      .contextMenu { Button("选择收藏夹", systemImage: "folder") { pick = true } }
+    }
+  }
   var body: some View {
     Group{if keyboard != nil {Color.clear.frame(width:1,height:1).accessibilityHidden(true)}else{HStack(spacing: 0) {
-      ArchiveActionColumn(symbol: "hand.thumbsup",
-        title: caption("点赞", counts?.like), active: state.liked, icon: .likeFill, pulse: likePulse &+ animation)
-        .accessibilityLabel("赞")
-        .overlay{TripleTouch(owner:item.key+":"+(uid ?? "")){effect in
-          switch effect{case .like:Task{await like()}
-          case .armTriple:TouchFeedback.light()
-          case .triple:Task{await commitHeldTriple()}
-          default:break}
-        }.accessibilityHidden(true)}
-        .accessibilityAddTraits(.isButton).accessibilityAction { Task { await like() } }
-        .accessibilityAction(named: "一键三连") { askForTriple() }
-      if item.episode == nil {
-        Button{Task{await dislike()}}label:{
-          ArchiveActionColumn(symbol: "hand.thumbsdown",
-            title: "不喜欢", active: state.disliked, icon: .dislikeFill, pulse: dislikePulse)
-        }.accessibilityLabel(state.disliked ? "取消点踩":"点踩")
-      }
-      Button {
-        if uid == nil {
-          alert = "请先登录"
-        } else if state.coins >= item.maxCoins {
-          alert = "已经投过币了"
-        } else {
-          coins = true
+      if let only {
+        ForEach(only.filter(\.cornerCapable)) { part in
+          switch part {
+          case .like: likeColumn
+          case .coin: coinColumn
+          default: favoriteColumn
+          }
         }
-      } label: {
-        ArchiveActionColumn(symbol: ArchiveActionColumn.coin,
-          title: caption("投币", counts?.coin), active: state.contributed, icon: .coinFill, pulse: coinAnimation)
-      }.accessibilityLabel("投币")
-      if let rid = item.rid, let uid {
-        Button {
-          if quick { Task { await quickFavorite(rid, uid) } } else { pick = true }
-        } label: {
-          ArchiveActionColumn(symbol: "star",
-            title: caption("收藏", counts?.favorite), active: state.starred, icon: .starFill,
-            pulse: starPulse &+ animation)
-        }.accessibilityLabel("收藏")
-        .contextMenu { Button("选择收藏夹", systemImage: "folder") { pick = true } }
+      } else {
+        likeColumn
+        if item.episode == nil {
+          Button{Task{await dislike()}}label:{
+            ArchiveActionColumn(symbol: "hand.thumbsdown",
+              title: "不喜欢", active: state.disliked, icon: .dislikeFill, pulse: dislikePulse)
+          }.accessibilityLabel(state.disliked ? "取消点踩":"点踩")
+        }
+        coinColumn
+        favoriteColumn
       }
       if let extras { extras }
     }.environment(\.engagementFills, counts != nil)}}.buttonStyle(ActionPressStyle()).disabled(busy)

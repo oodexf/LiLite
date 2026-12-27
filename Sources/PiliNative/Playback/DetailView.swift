@@ -339,7 +339,11 @@ struct DetailView: View {
         AnyView(PlayerEpisodeButton(list: list) { theater = true })
       },
       bottomWide: AnyView(PlayerQualityMenu(model: model)),
-      chapter: AnyView(PlayerChapterChip(model: model) { chapters = true }))
+      chapter: AnyView(PlayerChapterChip(model: model) { chapters = true }),
+      // The phone's portrait row draws these when the player button layout asks for them.
+      buttons: PlayerChromeSlots.inlineButtons(
+        model: model, step: steps ? { keyboardStep($0) } : nil,
+        episodes: archivePlaylist(video).map { list in AnyView(PlayerEpisodeButton(list: list) { theater = true }) }))
   }
   /// The end screen when nothing plays next (#26): replay from the start, or open a
   /// recommendation here like autoplay does.

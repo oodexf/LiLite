@@ -196,6 +196,7 @@ struct PlayerPreferencePanel: View {
       }
       Section {
         NavigationLink("播放控件与画面缩放") { DeferredPage { ViewportSettings() } }.settingAnchor("PlayerPreferencePanel/播放控件与画面缩放")
+        NavigationLink("播放器按钮") { DeferredPage { PlayerButtonSettings() } }.settingAnchor("PlayerPreferencePanel/播放器按钮")
         Toggle("使用横屏布局", isOn: $horizontalPref.or { WindowCanvas.shared.large }).settingAnchor("PlayerPreferencePanel/使用横屏布局")
         Toggle(
           "横屏时在侧栏打开 UP 主空间",

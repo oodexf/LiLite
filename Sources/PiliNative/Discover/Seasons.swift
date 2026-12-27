@@ -251,7 +251,11 @@ struct EpisodePlayer: View {
       bottomEpisode: episodePlaylist(episode).map { list in
         AnyView(PlayerEpisodeButton(list: list) { theater = true })
       },
-      bottomWide: AnyView(PlayerQualityMenu(model: model)))
+      bottomWide: AnyView(PlayerQualityMenu(model: model)),
+      // The phone's portrait row draws these when the player button layout asks for them.
+      buttons: PlayerChromeSlots.inlineButtons(
+        model: model, step: sequence.count > 1 || queueStep != nil ? { keyboardStep($0) } : nil,
+        episodes: episodePlaylist(episode).map { list in AnyView(PlayerEpisodeButton(list: list) { theater = true }) }))
   }
   /// What the 更多 sheet (the video page's) can open for an episode.
   private func optionActions(_ episode: SeasonInfo.Episode) -> ArchiveMoreActions {
