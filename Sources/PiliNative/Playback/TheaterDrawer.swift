@@ -198,7 +198,7 @@ private struct TheaterPanelRoot: View {
       TheaterPanelDivider()
       TheaterPanelSection("画面尺寸") {
         TheaterPanelChoices(options: PictureFit.allCases.map { ($0.rawValue, $0.title) }, selected: gravity) { value in
-          picture.changedItem = model.engine.playbackItem.map(ObjectIdentifier.init)
+          picture.changedItem = PlaybackItemSuccession.identity(model.engine.playbackItem)
           gravity = value
         }
       }

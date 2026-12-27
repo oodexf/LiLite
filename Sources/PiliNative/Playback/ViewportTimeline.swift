@@ -22,6 +22,8 @@ import SwiftUI
   private weak var source: (any PlaybackEngine)?
   private var timer: Timer?
   private var publishedAt = -Double.infinity
+  /// The item whose readiness, size and length are shown.
+  private var measured: ObjectIdentifier?
   func attach(_ player: any PlaybackEngine) {
     guard source !== player else { return }
     close()
@@ -40,18 +42,24 @@ import SwiftUI
   }
   private func sample(immediate: Bool = false) {
     guard let player = source else { return }
-    let identity = player.playbackItem.map(ObjectIdentifier.init)
+    let current = player.playbackItem, identity = PlaybackItemSuccession.identity(current)
+    let actual = current.map(ObjectIdentifier.init)
+    // The same media replacing its item keeps showing the one it replaces until it is ready.
+    let holding = identity != nil && identity == item && actual != measured && !player.playbackReady
     if item != identity { item = identity }
-    if ready != player.playbackReady { ready = player.playbackReady }
     let active = player.timeControlStatus != .paused
     if playing != active { playing = active }
+    if !holding {
+      measured = actual
+      if ready != player.playbackReady { ready = player.playbackReady }
+      let size = player.playbackSize
+      if pictureSize != size { pictureSize = size }
+      let d = player.playbackDuration
+      let length = d.isFinite && d > 0 && d < Double(Int.max) ? d : 0
+      if duration != length { duration = length }
+    }
     // Buffering mid-video still counts; a load that never got ready (an error) does not.
-    holdScreen(active && player.playbackReady && !player.isExternalPlaybackActive)
-    let size = player.playbackSize
-    if pictureSize != size { pictureSize = size }
-    let d = player.playbackDuration
-    let length = d.isFinite && d > 0 && d < Double(Int.max) ? d : 0
-    if duration != length { duration = length }
+    holdScreen(active && ready && !player.isExternalPlaybackActive)
     let t = picture.target(for: player.playbackItem) ?? player.currentTime().seconds
     let now = t.isFinite && t >= 0 && t < Double(Int.max) ? t : 0
     let host = ProcessInfo.processInfo.systemUptime
@@ -69,6 +77,7 @@ import SwiftUI
     itemWatch = nil
     stateWatch = nil
     source = nil
+    measured = nil
     publishedAt = -Double.infinity
     item = nil
     pictureSize = .zero

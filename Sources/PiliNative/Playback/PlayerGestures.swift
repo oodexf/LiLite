@@ -287,7 +287,7 @@ private struct GestureCanvas:View{
     boostLocked = false
     guard boost else { return }
     boost = false
-    if boostedItem === model.player.playbackItem, model.player.rate != 0 { model.player.rate = model.rate }
+    if PlaybackItemSuccession.same(boostedItem, model.player.playbackItem), model.player.rate != 0 { model.player.rate = model.rate }
     boostedItem = nil
   }
   private func target(_ dx: Double, width: Double) -> Double {

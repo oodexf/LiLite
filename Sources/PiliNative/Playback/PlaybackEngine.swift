@@ -60,11 +60,16 @@ extension AVPlayer: PlaybackEngine {
   var playbackSize: CGSize { currentItem?.presentationSize ?? .zero }
   var playbackReady: Bool { currentItem?.status == .readyToPlay }
   var playbackBuffers: [ClosedRange<Double>] {
-    (currentItem?.loadedTimeRanges ?? []).compactMap {
+    let span = currentItem.flatMap(PlaybackItemSpan.span(of:))
+    return (currentItem?.loadedTimeRanges ?? []).compactMap {
       let range = $0.timeRangeValue
-      let start = range.start.seconds
-      let end = range.end.seconds
-      return start.isFinite && end.isFinite && end > max(0, start) ? max(0, start)...end : nil
+      var start = max(0, range.start.seconds)
+      var end = range.end.seconds
+      if let span {
+        start = max(start, span.lowerBound)
+        end = min(end, span.upperBound)
+      }
+      return start.isFinite && end.isFinite && end > start ? start...end : nil
     }
   }
   var itemPublisher: AnyPublisher<AnyObject?, Never> {
@@ -114,4 +119,31 @@ struct PlaybackEngineSettings: View {
       }
     }.navigationTitle("播放器内核")
   }
+}
+
+/// An item replaced by the same media at the same time (PlayerModel moving between the bridge's
+/// HLS and its file-based movie) is still the same playback for anything that compares items:
+/// a held speed boost waiting to restore the rate, the viewport's zoom and fit, a resume after a
+/// sheet. Every replacement keeps the item its chain began with, which stands for all of them.
+@MainActor enum PlaybackItemSuccession {
+  private static let roots = NSMapTable<AnyObject, AnyObject>.weakToStrongObjects()
+  static func record(_ old: AnyObject, _ new: AnyObject) { roots.setObject(root(of: old), forKey: new) }
+  static func root(of item: AnyObject) -> AnyObject { roots.object(forKey: item) ?? item }
+  static func identity(_ item: AnyObject?) -> ObjectIdentifier? { item.map { ObjectIdentifier(root(of: $0)) } }
+  static func same(_ a: AnyObject?, _ b: AnyObject?) -> Bool {
+    guard let a, let b else { return false }
+    return root(of: a) === root(of: b)
+  }
+}
+
+/// The part of an item's timeline that holds media. A movie built over a window of the fragments
+/// fills the rest with empty edits, which AVFoundation reports as loaded.
+@MainActor enum PlaybackItemSpan {
+  private final class Span {
+    let range: ClosedRange<Double>
+    init(_ range: ClosedRange<Double>) { self.range = range }
+  }
+  private static let spans = NSMapTable<AnyObject, Span>.weakToStrongObjects()
+  static func set(_ item: AnyObject, _ range: ClosedRange<Double>) { spans.setObject(Span(range), forKey: item) }
+  static func span(of item: AnyObject) -> ClosedRange<Double>? { spans.object(forKey: item)?.range }
 }

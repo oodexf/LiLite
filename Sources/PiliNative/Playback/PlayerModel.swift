@@ -173,6 +173,10 @@ final class PlayerModel: ObservableObject {
   private var localVideo: CastRelay?
   private var mpvFallbacks: [(String, String?)] = []
   private var bridge: DashBridge?
+  // AVPlayer scans HLS above 2×. The bridge's file-based movie of the same tracks plays every frame.
+  private var movieTask: Task<Void, Never>?, bridgeURL: URL?, movieBroken = false
+  private var onMovie: DashBridge.MovieWindow?
+  private var rateWatch: NSKeyValueObservation?
   private var legacyPlan: LegacyDURLPlan?
   private var legacyBridge: LegacyDURLPlayback?
   let captions=SubtitleSession()
@@ -1004,6 +1008,8 @@ final class PlayerModel: ObservableObject {
       mirrors = []
       error = nil
       observe(AVPlayerItem(url: url), autoplay: shouldPlay)
+      bridgeURL = url
+      prepareMovie(newBridge)
     } catch {
       newBridge.close()
       if gen == generation && stamp == switchStamp { qualityError = error.localizedDescription }
@@ -1074,7 +1080,9 @@ final class PlayerModel: ObservableObject {
     }
     if itemStamp == stamp { finishedAt = UUID() }
   }
-  private func observe(_ item: AVPlayerItem, autoplay: Bool) {
+  /// `continuing`: the item replaces the same media already positioned at the current time, and
+  /// the player keeps its rate (see `move(to:at:)`).
+  private func observe(_ item: AVPlayerItem, autoplay: Bool, continuing: Bool = false) {
     VideoTransport.prepare(player, item)
     let stamp = itemStamp
     sizeObserver = item.observe(\.presentationSize, options: [.initial, .new]) {
@@ -1085,7 +1093,7 @@ final class PlayerModel: ObservableObject {
         if size.width > 0 && size.height > 0 && size != self.pictureSize { self.pictureSize = size }
       }
     }
-    let resume = seconds > 1 ? seconds : resumeAt
+    let resume = continuing ? 0 : seconds > 1 ? seconds : resumeAt
     var handledReady = false
     observer = item.observe(\.status, options: [.new]) { [weak self] item, _ in
       Task { @MainActor in
@@ -1099,7 +1107,7 @@ final class PlayerModel: ObservableObject {
             self.seek(length.isFinite && length > 0 ? min(resume, max(0, length - 0.25)) : resume)
             self.resumeAt = 0
           }
-          if autoplay && self.wantsStart { self.player.play() }
+          if autoplay && self.wantsStart && !continuing { self.player.play() }
         case .failed: self.fail(item.error?.localizedDescription)
         default: break
         }
@@ -1164,6 +1172,96 @@ final class PlayerModel: ObservableObject {
       }
     }
   }
+  /// Above 2× AVPlayer scans an HLS item: it drops the buffer and shows keyframes only (one per
+  /// 5 s fragment). Once HLS plays, the bridge gathers moofs for a file-based movie of the same
+  /// tracks, ahead of the playhead first. Move there when a rate above 2× or a seek asks for it,
+  /// and move on before playback leaves a movie that only covers part of the timeline.
+  private func prepareMovie(_ bridge: DashBridge) {
+    movieTask?.cancel()
+    guard bridge.movieSupported else { return }
+    if rateWatch == nil {
+      rateWatch = player.observe(\.rate, options: [.new]) { [weak self] _, _ in
+        Task { @MainActor in self?.watchMovie() }
+      }
+    }
+    let stamp = itemStamp
+    movieTask = Task { [weak self] in
+      while self?.itemStamp == stamp, self?.ready == false {
+        try? await Task.sleep(for: .milliseconds(300))
+        if Task.isCancelled { return }
+      }
+      guard let start = self?.player.currentTime().seconds, self?.bridge === bridge, !Task.isCancelled else { return }
+      bridge.gatherMovie(from: start.isFinite ? max(0, start) : 0)
+      // A cheap lookup; a seek far ahead waits on this to leave HLS's scanning.
+      while !Task.isCancelled, self?.bridge === bridge {
+        self?.watchMovie()
+        try? await Task.sleep(for: .milliseconds(250))
+      }
+    }
+  }
+  /// Seconds of media a movie must still hold at `rate` before the player moves to or stays on it.
+  private func movieMargin(_ rate: Float) -> Double { max(10, 5 * Double(max(1, rate))) }
+  private func watchMovie() {
+    guard ready, !movieBroken, let bridge, player.currentItem != nil else { return }
+    let now = player.currentTime().seconds, rate = player.rate
+    guard now.isFinite else { return }
+    if let current = onMovie {
+      // Paused, the item stays: those that resume "the same item" afterwards still find it.
+      guard rate != 0, !current.complete, current.upper - now < movieMargin(rate) else { return }
+      // About to run past the media this movie holds: a larger one, or back to HLS.
+      if let next = bridge.movie(covering: now, ahead: movieMargin(rate) * 2), next != current {
+        move(to: next.url, at: now, movie: next)
+      } else if let url = bridgeURL {
+        move(to: url, at: now, movie: nil)
+      }
+      return
+    }
+    guard rate > 2.0001, let next = bridge.movie(covering: now, ahead: movieMargin(rate) * 2) else { return }
+    move(to: next.url, at: now, movie: next)
+  }
+  /// A seek interrupts the picture anyway: move to a movie that holds the target then, or off one
+  /// that doesn't.
+  private func moveForSeek(_ t: Double) -> Bool {
+    guard ready, !movieBroken, let bridge, player.currentItem != nil else { return false }
+    let margin = movieMargin(player.rate)
+    if let current = onMovie, t >= current.lower, current.complete || current.upper - t >= margin { return false }
+    if let next = bridge.movie(covering: t, ahead: margin * 2), next != onMovie {
+      move(to: next.url, at: t, movie: next)
+      return true
+    }
+    guard onMovie != nil, let url = bridgeURL else { return false }
+    move(to: url, at: t, movie: nil)
+    return true
+  }
+  /// Replace the item with the same media from the same bridge, positioned before it is attached
+  /// so the player keeps its rate and shows `time` next. The bridge and its cache stay.
+  private func move(to url: URL, at time: Double, movie: DashBridge.MovieWindow?) {
+    guard let old = player.currentItem else { return }
+    let next = AVPlayerItem(url: url)
+    let t = CMTime(seconds: max(0, time), preferredTimescale: 600)
+    next.seek(to: t, toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: nil)
+    if let movie, !movie.complete, movie.upper > movie.lower { PlaybackItemSpan.set(next, movie.lower...movie.upper) }
+    onMovie = movie
+    PictureSession.shared(engine).cancelSeek(for: old)
+    pendingSeek = nil
+    itemStamp = UUID()
+    recoveringItem = nil
+    sizeObserver?.invalidate()
+    sizeObserver = nil
+    observer?.invalidate()
+    observer = nil
+    if let finishedNotice {
+      NotificationCenter.default.removeObserver(finishedNotice)
+      self.finishedNotice = nil
+    }
+    if let failedNotice {
+      NotificationCenter.default.removeObserver(failedNotice)
+      self.failedNotice = nil
+    }
+    bridge?.seek(to: time)
+    PlaybackItemSuccession.record(old, next)
+    observe(next, autoplay: wantsStart, continuing: true)
+  }
   private static func stopProgressiveRetry(_ error: Error) -> Bool {
     if let e = error as? RangeHTTPStatus, [401, 403, 412, 429].contains(e.code) { return true }
     if let e = error as? LocalIndexIssue {
@@ -1176,6 +1274,13 @@ final class PlayerModel: ObservableObject {
   }
   private func fail(_ message: String?) {
     if recoveringItem == itemStamp { return }
+    if onMovie != nil, let url = bridgeURL, bridge != nil {
+      // The file-based movie is optional: go back to the bridge's HLS at the same time, for good.
+      movieBroken = true
+      let now = player.currentTime().seconds
+      move(to: url, at: now.isFinite ? now : seconds, movie: nil)
+      return
+    }
     if ready { wantsStart = playing }
     ready = false
     if let status = loader?.rateLimit ?? bridge?.rateLimit {
@@ -1395,7 +1500,7 @@ final class PlayerModel: ObservableObject {
     await seekThenPlay((current.isFinite ? current:seconds)+increment,item:item)
   }
   func seekThenPlay(_ target:Double,item:AnyObject)async{
-    guard ready,engine.playbackItem===item,target.isFinite,duration>0 else{return}
+    guard ready,PlaybackItemSuccession.same(item,engine.playbackItem),target.isFinite,duration>0,let item=engine.playbackItem else{return}
     let stamp=itemStamp,t=min(duration,max(0,target)), picture = PictureSession.shared(engine)
     let request = picture.beginSeek(item, to: t)
     pendingSeek = request
@@ -1405,7 +1510,15 @@ final class PlayerModel: ObservableObject {
     }
     loadBullets(at: t)
     history.seeked(t)
-    wantsStart = true; bridge?.seek(to: t); legacyBridge?.seek(to: t)
+    wantsStart = true
+    if moveForSeek(t) {
+      seconds = t
+      ListenQueue.shared.stop()
+      if player.rate == 0 { engine.play() }
+      playing = true
+      return
+    }
+    bridge?.seek(to: t); legacyBridge?.seek(to: t)
     let ok = await engine.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     guard ok, !Task.isCancelled, itemStamp == stamp, pendingSeek == request, wantsStart, engine.playbackItem === item else { return }
     seconds = t
@@ -1414,6 +1527,12 @@ final class PlayerModel: ObservableObject {
   }
   func seek(_ t: Double) {
     guard t.isFinite, let item = engine.playbackItem else { return }
+    if moveForSeek(t) {
+      loadBullets(at: t)
+      history.seeked(t)
+      seconds = t
+      return
+    }
     let picture = PictureSession.shared(engine), request = picture.beginSeek(item, to: t)
     pendingSeek = request
     loadBullets(at: t)
@@ -1431,6 +1550,11 @@ final class PlayerModel: ObservableObject {
     seconds = t
   }
   private func clearItem() {
+    movieTask?.cancel()
+    movieTask = nil
+    bridgeURL = nil
+    movieBroken = false
+    onMovie = nil
     localVideo?.close()
     localVideo = nil
     PictureSession.shared(engine).cancelSeek(for: engine.playbackItem)

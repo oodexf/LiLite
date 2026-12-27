@@ -17,6 +17,15 @@ actor MediaBufferWindow {
     let wake: CheckedContinuation<Data?, Error>
   }
   private var history: [Part] = [], forward: [Part] = [], busy = Set<Int>(), waiting: [Waiter] = []
+  /// Bytes a file-based movie of the same representation read, on a budget of their own: the
+  /// next movie or the HLS item that takes over at the same time asks for them again at once.
+  private var served: [Part] = []
+  private struct MovieRead {
+    let lane: Int, first: Int64, last: Int64, task: Task<Void, Never>
+    var readers: [UUID: CheckedContinuation<Data, Error>] = [:]
+  }
+  private var movieReads: [UUID: MovieRead] = [:]
+  static let servedBudget = Int(min(UInt64(32 * 1024 * 1024), ProcessInfo.processInfo.physicalMemory / 128))
   private var stopped = false, generation: UInt64 = 0, reducedUntil: TimeInterval = 0
   private struct Forecast { let id: UUID, start: Int64, end: Int64, task: Task<Void, Never> }
   private var forecasts: [Int: Forecast] = [:], lanes = Set<Int>()
@@ -38,9 +47,15 @@ actor MediaBufferWindow {
     generation &+= 1
     history.removeAll(keepingCapacity: false)
     forward.removeAll(keepingCapacity: false)
+    served.removeAll(keepingCapacity: false)
   }
   func close() {
     stopped = true
+    for read in movieReads.values {
+      read.task.cancel()
+      for reader in read.readers.values { reader.resume(throwing: CancellationError()) }
+    }
+    movieReads.removeAll()
     purge()
     let q = waiting
     waiting.removeAll()
@@ -124,7 +139,96 @@ actor MediaBufferWindow {
       history.append(part)
       return part.piece(offset, min(end, part.end))
     }
+    if let part = served.last(where: { $0.lane == lane && $0.start <= offset && offset < $0.end }) {
+      return part.piece(offset, min(end, part.end))
+    }
     return nil
+  }
+  /// The longest run from `first` toward `last` already held, without fetching or forecasting.
+  func held(_ lane: Int, from first: Int64, through last: Int64) -> Data {
+    guard first >= 0, last >= first, last < Int64.max else { return Data() }
+    var result = Data(), cursor = first
+    let end = last + 1
+    while cursor < end, !stopped {
+      guard let part = [served, history, forward].lazy.compactMap({ parts in
+        parts.last { $0.lane == lane && $0.start <= cursor && cursor < $0.end }
+      }).first
+      else { break }
+      let hi = min(end, part.end)
+      result.append(part.piece(cursor, hi))
+      cursor = hi
+    }
+    return result
+  }
+  var movieReaderCount: Int { movieReads.values.reduce(0) { $0 + $1.readers.count } }
+  // Check held bytes and register the gap in one actor turn. A later request may
+  // start inside a read, or start before it and need only the missing prefix.
+  func movie(_ lane: Int, from first: Int64, through last: Int64, fetch: @escaping Fetch) async throws -> Data {
+    guard first >= 0, last >= first, last < Int64.max, last - first < 2 * 1024 * 1024 else {
+      throw URLError(.badURL)
+    }
+    var data = Data(), cursor = first
+    while cursor <= last {
+      try Task.checkCancellation()
+      guard !stopped else { throw CancellationError() }
+      let cached = held(lane, from: cursor, through: last)
+      data.append(cached)
+      cursor += Int64(cached.count)
+      if cursor > last { break }
+      var end = gapEnd(lane, from: cursor, through: last)
+      var id = UUID(), start = cursor
+      for (key, read) in movieReads where read.lane == lane && read.last >= cursor {
+        if read.first <= cursor {
+          id = key
+          start = read.first
+          end = min(last, read.last)
+          break
+        }
+        end = min(end, read.first - 1)
+      }
+      let reader = UUID(), key = id
+      let bytes: Data = try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { continuation in
+          if movieReads[key] == nil {
+            let task = Task { [start, end] in
+              do {
+                try Task.checkCancellation()
+                let bytes = try await fetch(start, end)
+                guard bytes.count == end - start + 1 else { throw URLError(.networkConnectionLost) }
+                finishMovie(key, .success(bytes))
+              } catch { finishMovie(key, .failure(error)) }
+            }
+            movieReads[key] = MovieRead(lane: lane, first: start, last: end, task: task)
+          }
+          movieReads[key]?.readers[reader] = continuation
+        }
+      } onCancel: {
+        Task { await self.cancelMovie(key, reader) }
+      }
+      try Task.checkCancellation()
+      let lo = bytes.startIndex + Int(cursor - start)
+      data.append(bytes[lo..<(lo + Int(end - cursor + 1))])
+      cursor = end + 1
+    }
+    return data
+  }
+  private func finishMovie(_ key: UUID, _ result: Result<Data, Error>) {
+    guard let read = movieReads.removeValue(forKey: key) else { return }
+    if case .success(let bytes) = result { keep(read.lane, from: read.first, bytes) }
+    for reader in read.readers.values { reader.resume(with: result) }
+  }
+  private func cancelMovie(_ key: UUID, _ reader: UUID) {
+    guard let waiter = movieReads[key]?.readers.removeValue(forKey: reader) else { return }
+    if movieReads[key]?.readers.isEmpty == true { movieReads.removeValue(forKey: key)?.task.cancel() }
+    waiter.resume(throwing: CancellationError())
+  }
+  func gapEnd(_ lane: Int, from first: Int64, through last: Int64) -> Int64 {
+    (nextCached(lane, from: first, until: last + 1)?.lowerBound ?? last + 1) - 1
+  }
+  /// Keeps bytes a movie read outside `read`; the oldest go first.
+  func keep(_ lane: Int, from start: Int64, _ data: Data) {
+    guard !stopped, start >= 0, start <= Int64.max - Int64(data.count), ProcessInfo.processInfo.systemUptime >= reducedUntil else { return }
+    Self.remember(.init(lane: lane, start: start, data: data), in: &served, limit: Self.servedBudget, tail: true)
   }
   private func cancelForecast(_ lane: Int) {
     forecasts.removeValue(forKey: lane)?.task.cancel()
@@ -156,7 +260,7 @@ actor MediaBufferWindow {
   // this request may already be in history. Keep speculative scans read-only.
   private func nextCached(_ lane: Int, from cursor: Int64, until end: Int64) -> Range<Int64>? {
     var next: Range<Int64>?
-    for parts in [history, forward] {
+    for parts in [history, forward, served] {
       for part in parts where part.lane == lane && part.end > cursor && part.start < end {
         if part.start <= cursor { return cursor..<min(end, part.end) }
         if part.start < (next?.lowerBound ?? end) { next = part.start..<min(end, part.end) }

@@ -15,6 +15,7 @@ final class RangeTransport: CertificateSessionDelegate, URLSessionDataDelegate, 
   struct Response { let data: Data, total: Int64, mimeType: String? }
   private final class Transfer {
     let acceptsShortResource: Bool
+    var multipart = false
     let limit: Int, request: String, continuation: CheckedContinuation<Response, Error>
     var bytes = Data(), range: MediaRange?, mimeType: String?
     init(
@@ -54,10 +55,11 @@ final class RangeTransport: CertificateSessionDelegate, URLSessionDataDelegate, 
   private let stopOnRateLimit: Bool
   private var limitStatus: RangeHTTPStatus?
   var rateLimit: RangeHTTPStatus? { lock.withLock { limitStatus } }
-  init(stopOnRateLimit: Bool = false) {
+  init(stopOnRateLimit: Bool = false, connections: Int? = nil) {
     self.stopOnRateLimit = stopOnRateLimit
     super.init()
     let c = URLSessionConfiguration.ephemeral
+    if let connections { c.httpMaximumConnectionsPerHost = connections }
     c.urlCache = nil
     c.timeoutIntervalForRequest = 20
     c.urlCredentialStorage = nil
@@ -94,6 +96,28 @@ final class RangeTransport: CertificateSessionDelegate, URLSessionDataDelegate, 
       owner.cancel()
     }
   }
+  /// Several ranges in one request. The body stays raw for the caller to split; only a 206 that
+  /// carries no single Content-Range and fits `limit` is accepted, so a full-file 200 never streams.
+  func multipart(_ r: URLRequest, limit: Int) async throws -> Data {
+    guard limit > 0, limit <= 8 * 1024 * 1024, let request = r.value(forHTTPHeaderField: "Range"),
+      request.contains(",")
+    else { throw URLError(.badURL) }
+    if let rateLimit { throw rateLimit }
+    let owner = CancelLink()
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { cont in
+        let task = session.dataTask(with: r)
+        let t = Transfer(limit, request, false, cont)
+        t.multipart = true
+        lock.lock()
+        tasks[task.taskIdentifier] = t
+        lock.unlock()
+        owner.start(task)
+      }
+    } onCancel: {
+      owner.cancel()
+    }.data
+  }
   func close() { session.invalidateAndCancel() }
   func urlSession(
     _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
@@ -109,6 +133,17 @@ final class RangeTransport: CertificateSessionDelegate, URLSessionDataDelegate, 
       if stopOnRateLimit && status.isRateLimit { lock.withLock { limitStatus = status } }
       transfer(id, remove: true)?.continuation.resume(throwing: status)
       completionHandler(.cancel)
+      return
+    }
+    if t.multipart {
+      guard let h = response as? HTTPURLResponse, h.value(forHTTPHeaderField: "Content-Range") == nil,
+        h.expectedContentLength <= Int64(t.limit)
+      else {
+        transfer(id, remove: true)?.continuation.resume(throwing: URLError(.badServerResponse))
+        completionHandler(.cancel)
+        return
+      }
+      completionHandler(.allow)
       return
     }
     guard let h = response as? HTTPURLResponse, h.statusCode == 206,
@@ -130,6 +165,15 @@ final class RangeTransport: CertificateSessionDelegate, URLSessionDataDelegate, 
   func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
     let id = dataTask.taskIdentifier
     guard let t = transfer(id) else { return }
+    if t.multipart {
+      guard t.bytes.count + data.count <= t.limit else {
+        transfer(id, remove: true)?.continuation.resume(throwing: URLError(.badServerResponse))
+        dataTask.cancel()
+        return
+      }
+      t.bytes.append(data)
+      return
+    }
     guard t.range?.accept(data.count) == true else {
       transfer(id, remove: true)?.continuation.resume(throwing: URLError(.badServerResponse))
       dataTask.cancel()
@@ -141,6 +185,13 @@ final class RangeTransport: CertificateSessionDelegate, URLSessionDataDelegate, 
     guard let t = transfer(task.taskIdentifier, remove: true) else { return }
     if let error {
       t.continuation.resume(throwing: error)
+    } else if t.multipart {
+      let declared = task.response?.expectedContentLength ?? -1
+      if declared < 0 || declared == Int64(t.bytes.count) {
+        t.continuation.resume(returning: .init(data: t.bytes, total: Int64(t.bytes.count), mimeType: nil))
+      } else {
+        t.continuation.resume(throwing: URLError(.networkConnectionLost))
+      }
     } else if let range = t.range, range.complete {
       t.continuation.resume(returning: .init(data: t.bytes, total: range.total, mimeType: t.mimeType))
     } else {

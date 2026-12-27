@@ -134,7 +134,7 @@ struct PlayerKeyboard: ViewModifier {
       do { try await Task.sleep(for: .milliseconds(max(1, when - Self.milliseconds))) } catch {
         return
       }
-      guard canReceive, id == scope, program === player.playbackItem, keys.held == key else {
+      guard canReceive, id == scope, PlaybackItemSuccession.same(program, player.playbackItem), keys.held == key else {
         cancelHolds()
         return
       }
@@ -144,7 +144,7 @@ struct PlayerKeyboard: ViewModifier {
     }
   }
   private func restore() {
-    if let boosted, boosted === player.playbackItem, player.rate != 0,
+    if let boosted, PlaybackItemSuccession.same(boosted, player.playbackItem), player.rate != 0,
       abs(player.rate - boostedRate) < 0.001
     {
       player.rate = normalRate
@@ -394,7 +394,7 @@ struct PlayerKeyboard: ViewModifier {
           let prior = composeItem
           composeItem = nil
           defer { composeScope = nil }
-          if let prior, composeScope == scope, prior === player.playbackItem, scene == .active,
+          if let prior, composeScope == scope, PlaybackItemSuccession.same(prior, player.playbackItem), scene == .active,
             player.rate == 0
           {
             player.playImmediately(atRate: player.defaultRate)
