@@ -15,6 +15,8 @@ struct LiveDirectory: View {
   @State private var tags: [LiveDirectoryPage.Tag] = []
   @State private var sort: String?
   @State private var feedback: LiveRoom?
+  /// The rooms shown so far, for swiping between them in a room.
+  @State private var trail = LiveRoomTrail()
   @EnvironmentObject private var accounts: AccountContext
   private var owner: String? { accounts.state.owner(.role(.recommend)) }
   private var scope: String {
@@ -111,11 +113,20 @@ struct LiveDirectory: View {
             areas = data.areas
             tags = data.tags
           }
+          trail.record(data.page, number: page, scope: snapshot, owner: owner, mobile: true,
+            area: area, child: child, sort: sort)
           return data.page
         }
-        return try await BiliAPI.shared.rooms(area: area, child: child, page: page)
+        // The web area lists read with the main account, the web recommendations with the
+        // recommendation account (AccountRoutes); a room reads on with the same one.
+        let reader = area == nil ? owner : accounts.state.owner(.role(.main))
+        let rows = try await BiliAPI.shared.rooms(area: area, child: child, page: page)
+        try Task.checkCancellation()
+        trail.record(rows, number: page, scope: snapshot, owner: reader, mobile: false,
+          area: area, child: child, sort: nil)
+        return rows
       } row: { r in
-        LiveDirectoryCard(room: r, firstFrame: firstFrame, mobile: mobile) { feedback = r }
+        LiveDirectoryCard(room: r, firstFrame: firstFrame, mobile: mobile, trail: trail, scope: scope) { feedback = r }
       }.id(scope)
     }.piliCatalogTitle(title, embedded: embedded).toolbar {
       if !embedded {Menu {
@@ -149,8 +160,13 @@ struct LiveDirectory: View {
         }
   }
 }
-struct LivePlayer: View {
+/// One room's page. `LivePlayer` holds it and swaps it for the next room's when swiped.
+struct LiveRoomPage: View {
   let id: Int64, title: String
+  /// The room's cover from the list it was swiped to from, shown until its stream and header come.
+  var cover: URL? = nil
+  /// Not observed here: the page only hands it to the picture's touch layer.
+  var pager: LiveRoomPager? = nil
   @StateObject private var chat = LiveChat()
   @StateObject private var liveTrack = LiveOverlayTimeline()
   @StateObject private var liveInspector = BulletInspector()
@@ -208,6 +224,15 @@ struct LivePlayer: View {
   @State private var streamSize = CGSize.zero
   @Environment(\.colorScheme) private var colorScheme
   @State private var expandedChat = false
+  /// Portrait, unfolded and not side by side: the layout where a vertical swipe changes rooms.
+  @State private var swipeLayout = false
+  /// 1.0.56: vertical swipes on the picture change rooms only in the portrait page, with no
+  /// panel, composer or lock up; fullscreen keeps brightness and volume at the sides.
+  private var roomSwipe: LiveRoomPager? {
+    guard let pager, swipeLayout, !enlarged, !systemFullscreen, !locked, !keyboardChat, roomPanel == nil
+    else { return nil }
+    return pager
+  }
   /// The season an official match room carries, for its 赛程 · 回放 · 选手评分 tabs.
   @State private var matchStore: LiveMatchStore?
   /// 0 is 互动; the match tabs follow.
@@ -254,7 +279,7 @@ struct LivePlayer: View {
             chat.presentation(enlarged || full)
           },
           interaction: locked ? nil : AnyView(LiveTouchSurface(player:player,fullscreen:enlarged,
-            inspector:inspectLive && showChat ? liveInspector:nil,expand:expand)),
+            inspector:inspectLive && showChat ? liveInspector:nil,expand:expand,swipesRooms:roomSwipe != nil)),
           fullscreen: enlarged,
           expand: expand, upscale: upscale
         ).allowsHitTesting(!locked)
@@ -279,7 +304,14 @@ struct LivePlayer: View {
       Text(error).padding()
       Button("重新连接") { reload += 1 }.padding(.horizontal)
     } else {
-      ProgressView().frame(maxWidth: .infinity, minHeight: 130)
+      // The room's cover until its stream is read (1.0.55), from the list or the room's header.
+      ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity).frame(minHeight: 130)
+        .background {
+          if let cover = header?.room_info?.cover.flatMap(httpsURL) ?? cover {
+            SiteThumbnail(url: cover) { $0.resizable().scaledToFill() } placeholder: { Color.clear }
+          }
+        }
+        .clipped()
     }
   }
   /// 更多 at the end of the input bar: everything the room page used to lay out as a row of
@@ -683,6 +715,8 @@ struct LivePlayer: View {
     let bottomInset = enlarged ? 0 : geometry.safeAreaInsets.bottom
     ZStack(alignment: .topLeading) {
       theater.frame(width: picture.width, height: picture.height).clipped().background(.black)
+        // Over the picture only: elsewhere the chat scrolls and the page's controls take drags.
+        .background { LiveRoomSwipeArea(pager: roomSwipe).allowsHitTesting(false) }
         // No bar over the room: back and the title sit on the picture, as in the official room.
         // Set here, not on the page, so the panels' own stacks keep their bars.
         .toolbar(.hidden, for: .navigationBar)
@@ -755,6 +789,7 @@ struct LivePlayer: View {
     .animation(.snappy(duration: 0.3), value: roomPanel)
     .animation(.snappy(duration: 0.25), value: keyboardChat)
     .frame(width: w, height: h)
+    .onChange(of: !wide && fold == nil, initial: true) { _, portrait in swipeLayout = portrait }
     .onPreferenceChange(PlayerControlsVisibleKey.self) { [chrome] shown in
       if chrome.shown != shown { chrome.shown = shown }
     }
@@ -762,7 +797,7 @@ struct LivePlayer: View {
     .background(alignment: .top) {
       if !enlarged { Color.black.frame(height: 1).ignoresSafeArea(edges: .top) }
     }
-    .background { if !enlarged { LiveRoomBackdrop(url: header?.room_info?.cover.flatMap(httpsURL)) } }
+    .background { if !enlarged { LiveRoomBackdrop(url: header?.room_info?.cover.flatMap(httpsURL) ?? cover) } }
     .environment(\.colorScheme, enlarged ? colorScheme : .dark)
     }.overlay(alignment:.topTrailing){
       if enlarged && (allowLock || locked) {
@@ -821,6 +856,8 @@ struct LivePlayer: View {
       liveInspector.locate = nil
       liveInspector.pick = nil
     }
+    // A drag under way when the room stops taking swipes goes back.
+    .onChange(of: roomSwipe == nil) { _, off in if off { pager?.settle() } }
     .onChange(of: liveInspector.pick?.id) { _, id in
       guard id != nil, let pick = liveInspector.pick else { return }
       liveInspector.pick = nil
